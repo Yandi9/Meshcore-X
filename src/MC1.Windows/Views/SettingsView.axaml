@@ -125,6 +125,52 @@
               <ctl:SettingRow Title="{l:T 'Theme'}">
                 <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" MinWidth="140" />
               </ctl:SettingRow>
+              <StackPanel Margin="0,6,0,10" Spacing="8">
+                <TextBlock Text="{l:T 'Colours'}" />
+                <ItemsControl ItemsSource="{Binding ColorThemes}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ColorThemeCard">
+                      <Button Classes="themecard" Classes.picked="{Binding IsPicked}" Margin="0,0,10,8" AutomationProperties.Name="{Binding Name}"
+                              Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).PickColorThemeCommand}" CommandParameter="{Binding}">
+                        <StackPanel Spacing="6">
+                          <Border CornerRadius="8" ClipToBounds="True">
+                            <ItemsControl ItemsSource="{Binding Sides}">
+                              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ColorThemeSide">
+                                  <Border Width="104" Height="84" Background="{Binding Background, Converter={x:Static conv:HexBrushConverter.Instance}}">
+                                    <Grid ColumnDefinitions="16,*">
+                                      <Border Background="{Binding Sidebar, Converter={x:Static conv:HexBrushConverter.Instance}}" BorderBrush="{Binding Border, Converter={x:Static conv:HexBrushConverter.Instance}}" BorderThickness="0,0,1,0">
+                                        <Ellipse Width="7" Height="7" Fill="{Binding Accent, Converter={x:Static conv:HexBrushConverter.Instance}}" VerticalAlignment="Top" Margin="0,8,0,0" />
+                                      </Border>
+                                      <StackPanel Grid.Column="1" Margin="8,10" Spacing="6">
+                                        <Border Background="{Binding BubbleIn, Converter={x:Static conv:HexBrushConverter.Instance}}" BorderBrush="{Binding Border, Converter={x:Static conv:HexBrushConverter.Instance}}" BorderThickness="1" CornerRadius="2,7,7,7" Width="52" Height="20" HorizontalAlignment="Left" Padding="6,0">
+                                          <Border Background="{Binding BubbleInText, Converter={x:Static conv:HexBrushConverter.Instance}}" Height="3" CornerRadius="1.5" VerticalAlignment="Center" />
+                                        </Border>
+                                        <Border Background="{Binding BubbleOut, Converter={x:Static conv:HexBrushConverter.Instance}}" CornerRadius="7,2,7,7" Width="58" Height="26" HorizontalAlignment="Right" Padding="6,0">
+                                          <StackPanel VerticalAlignment="Center" Spacing="4">
+                                            <Border Background="{Binding BubbleOutText, Converter={x:Static conv:HexBrushConverter.Instance}}" Height="3" CornerRadius="1.5" />
+                                            <Border Background="{Binding BubbleOutText, Converter={x:Static conv:HexBrushConverter.Instance}}" Height="3" CornerRadius="1.5" Width="26" HorizontalAlignment="Left" />
+                                          </StackPanel>
+                                        </Border>
+                                      </StackPanel>
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </Border>
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                            <PathIcon Classes="small" Data="{StaticResource Icon.CheckCircle}" Foreground="{DynamicResource App.Accent}" IsVisible="{Binding IsPicked}" />
+                          </StackPanel>
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
               <ctl:SettingRow Title="{l:T '24-hour clock'}"><ToggleSwitch IsChecked="{Binding UseTwentyFourHourTime}" /></ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Metric units'}" Hint="{l:T 'Kilometres and metres; °C and hPa in telemetry'}"><ToggleSwitch IsChecked="{Binding UseMetricUnits}" /></ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Slim sidebar'}" Hint="{l:T 'Icons only (Ctrl+B)'}"><ToggleSwitch IsChecked="{Binding CompactSidebar}" /></ctl:SettingRow>
@@ -177,6 +223,9 @@
               <ctl:SettingRow Title="{l:T 'Link previews'}"><ToggleSwitch IsChecked="{Binding ShowLinkPreviews}" /></ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Pictures in chats'}" Hint="{l:T 'Show linked images'}"><ToggleSwitch IsChecked="{Binding ShowInlineImages}" /></ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Map previews'}" Hint="{l:T 'For shared coordinates'}"><ToggleSwitch IsChecked="{Binding ShowMapPreviews}" /></ctl:SettingRow>
+              <ctl:SettingRow Title="{l:T 'Quick replies'}" Hint="{l:T 'Ready-made replies and messages, with the path, signal, time and more filled in'}">
+                <Button Content="{l:T 'Edit…'}" Command="{Binding OpenQuickRepliesCommand}" />
+              </ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Heard repeats'}" Hint="{l:T 'On your channel messages'}"><ToggleSwitch IsChecked="{Binding ShowHeardRepeats}" /></ctl:SettingRow>
             </StackPanel>
           </Border>
@@ -282,6 +331,9 @@
               <ctl:SettingRow Title="{l:T 'Room posts'}"><ToggleSwitch IsChecked="{Binding NotifyRoomMessages}" /></ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'New nodes'}"><ToggleSwitch IsChecked="{Binding NotifyNewContacts}" /></ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Low radio battery'}"><ToggleSwitch IsChecked="{Binding NotifyLowBattery}" /></ctl:SettingRow>
+              <ctl:SettingRow Title="{l:T 'Warn at'}" Hint="{Binding BatteryAlertHint}" IsVisible="{Binding NotifyLowBattery}">
+                <ComboBox ItemsSource="{Binding BatteryLevels}" SelectedIndex="{Binding BatteryLevelIndex}" MinWidth="90" />
+              </ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Sound'}"><ToggleSwitch IsChecked="{Binding NotificationSound}" /></ctl:SettingRow>
             </StackPanel>
           </Border>
@@ -402,6 +454,8 @@
           <TextBlock Classes="groupname" Text="{l:T 'Credits'}" />
           <Button Classes="link" Content="MeshCore One — Avi0n and contributors" Command="{Binding OpenUrlCommand}" CommandParameter="https://github.com/Avi0n/MeshCoreOne" />
           <TextBlock Classes="hint" Text="Desktop adaptation: YndreW" TextWrapping="Wrap" />
+          <Button Classes="link" Content="MCOimg pictures — HDDen and contributors" Command="{Binding OpenUrlCommand}" CommandParameter="https://github.com/HDDen/meshcore-open" />
+          <Button Classes="link" Content="meshseq tunes — gurton-thego" Command="{Binding OpenUrlCommand}" CommandParameter="https://github.com/gurton-thego/meshseq" />
           <Border Classes="group" Padding="16,12">
             <TextBlock Classes="hint" TextWrapping="Wrap"
                        Text="{l:T 'Based on MeshCore One (GPL-3.0); this app is GPL-3.0 too. Icons: Material Design Icons (Apache 2.0). Maps: © OpenStreetMap contributors, OpenFreeMap, OpenTopoMap, Esri. Elevation: Open-Meteo. Pictures: meshpic.org.'}" />

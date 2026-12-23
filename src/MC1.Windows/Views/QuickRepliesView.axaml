@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:MC1.Windows.Localization"
+             xmlns:vm="using:MC1.Windows.ViewModels"
+             x:Class="MC1.Windows.Views.QuickRepliesView"
+             x:DataType="vm:QuickRepliesViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="ReplyRow" x:DataType="vm:QuickReplyRow">
+      <Grid ColumnDefinitions="*,Auto" MinHeight="46">
+        <Button Classes="row" Padding="0,6" Command="{Binding $parent[UserControl].((vm:QuickRepliesViewModel)DataContext).EditCommand}" CommandParameter="{Binding}" ToolTip.Tip="{l:T 'Edit'}">
+          <StackPanel>
+            <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Preview}" Classes="caption" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasPreview}" />
+          </StackPanel>
+        </Button>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Classes="icon" ToolTip.Tip="{l:T 'Move up'}" Command="{Binding $parent[UserControl].((vm:QuickRepliesViewModel)DataContext).MoveUpCommand}" CommandParameter="{Binding}">
+            <PathIcon Classes="small" Data="{StaticResource Icon.ArrowUp}" />
+          </Button>
+          <Button Classes="icon" ToolTip.Tip="{l:T 'Move down'}" Command="{Binding $parent[UserControl].((vm:QuickRepliesViewModel)DataContext).MoveDownCommand}" CommandParameter="{Binding}">
+            <PathIcon Classes="small" Data="{StaticResource Icon.ArrowDown}" />
+          </Button>
+          <Button Classes="icon" ToolTip.Tip="{l:T 'Delete'}" Command="{Binding $parent[UserControl].((vm:QuickRepliesViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}">
+            <PathIcon Classes="small" Data="{StaticResource Icon.DeleteOutline}" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <ScrollViewer>
+    <StackPanel Margin="20,12,20,20" Spacing="6">
+      <TextBlock Classes="section" Text="{l:T 'REPLIES'}" />
+      <Border Classes="group" IsVisible="{Binding HasReplies}">
+        <ItemsControl ItemsSource="{Binding Replies}" ItemTemplate="{StaticResource ReplyRow}" />
+      </Border>
+      <Button Classes="link" Content="{l:T 'Add reply'}" Command="{Binding AddReplyCommand}" Margin="4,2" />
+      <TextBlock Classes="hint" Text="{l:T 'Shown when you right-click (or press and hold) a message. One that needs something the message doesn’t have, like a path, is left out.'}" Margin="4,0" />
+
+      <TextBlock Classes="section" Text="{l:T 'QUICK MESSAGES'}" />
+      <Border Classes="group" IsVisible="{Binding HasMessages}">
+        <ItemsControl ItemsSource="{Binding Messages}" ItemTemplate="{StaticResource ReplyRow}" />
+      </Border>
+      <Button Classes="link" Content="{l:T 'Add quick message'}" Command="{Binding AddMessageCommand}" Margin="4,2" />
+      <TextBlock Classes="hint" Text="{l:T 'In the “+” menu of every chat.'}" Margin="4,0" />
+
+      <TextBlock Classes="section" Text="{l:T 'PATH FORMAT'}" />
+      <Border Classes="group">
+        <StackPanel>
+          <Grid Classes="setting" ColumnDefinitions="*,Auto">
+            <TextBlock Classes="label" Text="{l:T 'Separator'}" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Separators}" SelectedIndex="{Binding Separator}" MinWidth="130" />
+          </Grid>
+          <Grid Classes="setting" ColumnDefinitions="*,Auto">
+            <TextBlock Classes="label" Text="{l:T 'Uppercase hex'}" />
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding UppercaseHex}" OnContent="" OffContent="" />
+          </Grid>
+          <Grid Classes="setting" ColumnDefinitions="*,Auto">
+            <TextBlock Classes="label" Text="{l:T 'A path without hops'}" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding ZeroHopLabels}" SelectedIndex="{Binding ZeroHop}" MinWidth="130" />
+          </Grid>
+        </StackPanel>
+      </Border>
+      <Button Content="{l:T 'Restore defaults'}" Command="{Binding RestoreDefaultsCommand}" Margin="0,14,0,0" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

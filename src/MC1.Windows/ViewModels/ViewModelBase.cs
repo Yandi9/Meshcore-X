@@ -118,6 +118,8 @@ public static class AppHost
     public static Action? ActivateWindow { get; set; }
     /// <summary>Returns this PC's location (Windows location services), when available.</summary>
     public static Func<Task<(double Lat, double Lon)?>>? GetPcLocation { get; set; }
+    /// <summary>Metres above sea level at the last location, when the PC knows it.</summary>
+    public static double? PcAltitude { get; set; }
     /// <summary>Applies "System", "Light" or "Dark".</summary>
     public static Action<string>? ApplyTheme { get; set; }
     /// <summary>Bluetooth LE scanner (Windows only).</summary>

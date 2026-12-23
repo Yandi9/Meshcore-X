@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MC1.Core.Data;
 using MC1.Core.Models;
 using MC1.Core.Services;
 using MC1.Core.Utilities;
@@ -20,6 +21,11 @@ public sealed partial class ConversationListItem : ObservableObject
     public int Unread { get; init; }
     public int Mentions { get; init; }
     public bool IsMuted { get; init; }
+    /// <summary>Only mentions notify.</summary>
+    public bool IsMentionsOnly { get; init; }
+    /// <summary>Channels and rooms can notify for mentions only.</summary>
+    public bool CanSetMentionsOnly => Kind is ChatFilter.Channels && !IsMentionsOnly;
+    public bool CanNotifyAll => IsMuted || IsMentionsOnly;
     /// <summary>Pinned on this PC (listed under "Pinned"); not the radio's favourite flag.</summary>
     public bool IsPinned { get; init; }
     public bool IsRoomConnected { get; init; }
@@ -83,14 +89,90 @@ public sealed partial class ChatsViewModel : ViewModelBase
 
     public IReadOnlyList<ChatFilter> Filters { get; } = Enum.GetValues<ChatFilter>();
 
-    partial void OnSearchChanged(string value) => ApplyFilter();
-    partial void OnFilterChanged(ChatFilter value) => ApplyFilter();
+    partial void OnSearchChanged(string value)
+    {
+        // Results of another search don't belong to this one.
+        _searchRun?.Cancel();
+        if (value.Trim().Length == 0) { _hits = []; IsSearchingMessages = false; }
+        ApplyFilter();
+        if (value.Trim().Length > 0) (_searchSoon ??= new Debouncer(TimeSpan.FromMilliseconds(250), () => _ = SearchMessagesAsync())).Trigger();
+    }
+
+    // MARK: Searching the messages of every chat
+
+    private Debouncer? _searchSoon;
+    private CancellationTokenSource? _searchRun;
+    private IReadOnlyList<MessageHitItem> _hits = [];
+
+    /// <summary>The saved messages are being searched.</summary>
+    [ObservableProperty] private bool _isSearchingMessages;
+
+    private async Task SearchMessagesAsync()
+    {
+        _searchRun?.Cancel();
+        var run = _searchRun = new CancellationTokenSource();
+        var query = new MessageSearchQuery(Search);
+        if (query.IsEmpty || Core.RadioId is not { } radio) return;
+        IsSearchingMessages = true;
+        try
+        {
+            // The filter chosen above the list holds for messages too.
+            var filter = Filter;
+            var hits = await Task.Run(() => Core.Db.SearchAllMessages(radio, query, filter is not (ChatFilter.Channels or ChatFilter.Rooms),
+                filter is not (ChatFilter.Direct or ChatFilter.Rooms), filter is not (ChatFilter.Direct or ChatFilter.Channels), 200, run.Token), run.Token);
+            if (run.IsCancellationRequested) return;
+            _hits = hits.Select(h => MessageHitItem.From(h, query)).ToList();
+            IsSearchingMessages = false;
+            ApplyFilter();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Core.Log.Warn("Search", ex.Message);
+            if (!run.IsCancellationRequested) IsSearchingMessages = false;
+        }
+    }
+
+    /// <summary>Opens the chat at the found message; the results stay so another can be picked.</summary>
+    public void OpenHit(MessageHitItem item)
+    {
+        if (Active?.Key != item.Hit.ConversationKey)
+        {
+            Active?.Deactivate();
+            Active = ConversationViewModel.Create(item.Hit.ConversationKey, _main);
+            Active?.Activate(_visible);
+            _rebuilding = true;
+            try { Selected = Conversations.FirstOrDefault(c => c.Key == item.Hit.ConversationKey); }
+            finally { _rebuilding = false; }
+        }
+        Active?.SearchAt(Search, item.Hit.MessageId);
+    }
+
+    partial void OnFilterChanged(ChatFilter value)
+    {
+        ApplyFilter();
+        if (Search.Trim().Length > 0) _searchSoon?.Trigger();
+    }
 
     private bool _rebuilding;
+    private object? _selectedRow;
+
+    /// <summary>The highlighted row of the list: a chat, or a found message.</summary>
+    public object? SelectedRow
+    {
+        get => _selectedRow;
+        set
+        {
+            if (!SetProperty(ref _selectedRow, value) || _rebuilding) return;
+            if (value is MessageHitItem hit) OpenHit(hit);
+            else Selected = value as ConversationListItem;
+        }
+    }
 
     partial void OnSelectedChanged(ConversationListItem? oldValue, ConversationListItem? newValue)
     {
         if (_rebuilding) return;
+        SetProperty(ref _selectedRow, newValue, nameof(SelectedRow));
         if (newValue is not null && Active is not null && Active.Key == newValue.Key) return;
         Active?.Deactivate();
         Active = newValue is null ? null : ConversationViewModel.Create(newValue.Key, _main);
@@ -170,6 +252,7 @@ public sealed partial class ChatsViewModel : ViewModelBase
                 Unread = ch.UnreadCount,
                 Mentions = ch.UnreadMentions,
                 IsMuted = ch.IsMuted,
+                IsMentionsOnly = ch.NotificationLevel == (int)NotificationLevel.MentionsOnly,
                 IsPinned = ch.IsPinned,
                 IconKey = ch.IsPublic ? "Icon.Earth" : ch.IsHashtag ? "Icon.Pound" : "Icon.Lock",
                 AvatarText = ch.IsHashtag ? "#" : Formatters.Initials(ch.DisplayName),
@@ -210,7 +293,8 @@ public sealed partial class ChatsViewModel : ViewModelBase
 
     private static string OneLine(string s)
     {
-        s = MC1.Core.Mecp.MecpCatalog.DisplayText(s);
+        // Pictures, tunes and emergency codes by name rather than their code.
+        s = MessagePreview.Text(s);
         // Shared contacts show as "Contact: name" rather than their long key.
         if (s.Contains('<')) s = string.Concat(LinkDetector.Tokenize(s).Select(t => t.Text));
         var t = s.Replace('\n', ' ').Replace('\r', ' ');
@@ -227,7 +311,8 @@ public sealed partial class ChatsViewModel : ViewModelBase
         {
             var q = search.Trim();
             if (q.Length == 0) return [];
-            return all.Where(c => c.Title.Contains(q, StringComparison.CurrentCultureIgnoreCase) || c.Preview.Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();
+            // What's written in them is found by the message search.
+            return all.Where(c => c.Title.Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();
         }
         return all.Where(c => filter switch
         {
@@ -243,12 +328,13 @@ public sealed partial class ChatsViewModel : ViewModelBase
     {
         var items = FilterItems(_all, Filter, Search);
         var selectedKey = Active?.Key ?? Selected?.Key;
+        var hitRow = SelectedRow as MessageHitItem;
         _rebuilding = true;
         try
         {
             Conversations.Clear();
             ListRows.Clear();
-            var anyPinned = items.Any(i => i.IsPinned);
+            var anyPinned = Search.Trim().Length == 0 && items.Any(i => i.IsPinned);
             var othersHeaded = false;
             if (anyPinned) ListRows.Add(new ChatSectionHeader(L.T("Pinned")));
             foreach (var i in items)
@@ -261,11 +347,18 @@ public sealed partial class ChatsViewModel : ViewModelBase
                 Conversations.Add(i);
                 ListRows.Add(i);
             }
+            if (Search.Trim().Length > 0 && _hits.Count > 0)
+            {
+                if (items.Count > 0) ListRows.Insert(0, new ChatSectionHeader(L.T("Conversations")));
+                ListRows.Add(new ChatSectionHeader(L.T("Messages")));
+                foreach (var h in _hits) ListRows.Add(h);
+            }
             // Keep the active conversation without recreating it.
             Selected = selectedKey is null ? null : Conversations.FirstOrDefault(c => c.Key == selectedKey);
+            SelectedRow = hitRow is not null && ListRows.Contains(hitRow) ? hitRow : Selected;
         }
         finally { _rebuilding = false; }
-        IsEmpty = Conversations.Count == 0;
+        IsEmpty = ListRows.Count == 0;
         UpdateEmptyState();
     }
 
@@ -275,6 +368,7 @@ public sealed partial class ChatsViewModel : ViewModelBase
         EmptyOffersClearFilter = false;
         if (Search.Length > 0)
         {
+            if (IsSearchingMessages || Search.Trim().Length > 0 && _searchRun is null) { (EmptyTitle, EmptyHint) = (L.T("Searching saved messages…"), ""); return; }
             EmptyTitle = Search.Trim() is { Length: > 0 } q ? L.F("No results for “{0}”", q) : L.T("No results");
             EmptyHint = L.T("Check the spelling or try a new search.");
             return;
@@ -344,7 +438,15 @@ public sealed partial class ChatsViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleMute(ConversationListItem item)
     {
-        var level = item.IsMuted ? NotificationLevel.All : NotificationLevel.Muted;
+        SetLevel(item, item.IsMuted ? NotificationLevel.All : NotificationLevel.Muted);
+    }
+
+    [RelayCommand] private void MentionsOnly(ConversationListItem item) => SetLevel(item, NotificationLevel.MentionsOnly);
+    [RelayCommand] private void NotifyAll(ConversationListItem item) => SetLevel(item, NotificationLevel.All);
+    [RelayCommand] private void Mute(ConversationListItem item) => SetLevel(item, NotificationLevel.Muted);
+
+    private static void SetLevel(ConversationListItem item, NotificationLevel level)
+    {
         if (item.Key.StartsWith("dm:") && Core.Contacts.Get(item.Key[3..]) is { } c) Core.Contacts.SetNotificationLevel(c, level);
         else if (item.Key.StartsWith("ch:") && Core.RadioId is { } rid && Core.Db.GetChannel(rid, int.Parse(item.Key[3..])) is { } ch) Core.Channels.SetNotificationLevel(ch, level);
         else if (item.Key.StartsWith("room:") && Core.Db.GetRemoteSession(item.Key[5..]) is { } room) Core.Rooms.SetNotificationLevel(room, level);

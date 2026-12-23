@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.3.0
+
+Brings the Windows app up to date with MeshCore One 1.9.0 (from 1.7.1; this covers 1.8.0 and 1.9.0).
+
+**New**
+- Pictures in one packet (MCOimg): draw a small one with *Pixel Paint* in the **+** menu, or paste a picture's text. On channels they travel as channel data (radio firmware 1.15 or later); direct messages and rooms carry them as text. They show in the chat and can be copied as text.
+- Tunes in one packet (meshseq): play them in the chat, seek and loop; paste a tune's text to preview and send it.
+- Live Map (Tools ▸ Live Map): packets move across the map as your radio hears them, live or replayed on a timeline, with packet types to hide, uncertain hops marked and optional sounds.
+- Watchlist: chosen repeaters and companions at the top of Contacts with their battery and firmware; refresh all of them, only the ones that failed or the others. Watched nodes also become favourites on the radio.
+- Search in all chats (Chats page) and in one chat (Ctrl+F), with the matches marked and *older* / *newer* buttons.
+- Quick replies and quick messages: ready-made texts with variables such as the path, signal, time, battery, region and grid square, edited in Settings ▸ Chats.
+- Redesigned message actions: reactions, quick replies and the message's actions in one panel (right-click, or press and hold).
+- Reactions on room posts.
+- Sharing permissions (Radio page): who can request battery, location and sensor readings (nobody, chosen contacts or everyone), and which of them each contact gets.
+- Maidenhead grid on the map and the grid square of a position.
+- Spruce, a second colour theme, with a live preview in Settings ▸ General.
+- Low battery warning at a level you choose (5 to 30%), and once more at 5% (Settings ▸ Notifications).
+- RX Log: search by text, channel, hash or node (name or start of the key), packet type filters, one line per packet, details beside the list, and no scrolling away while you read.
+- *Mentions only* in a channel's right-click menu.
+- Message details show when a message was sent without a region (*unscoped*), how a picture or tune was sent, and room reactions.
+- Previews for coordinates written the way Apple Maps copies them.
+- CLI completion for firmware 1.19.
+
+**Improved**
+- Sign-in to repeaters waits 40 seconds (was 20).
+- Requests to remote nodes go out one at a time, yours before automatic ones. A path that was cleared is put back when flooding doesn't get an answer either.
+- The map ignores pins that are far away from all others when it frames everything.
+- MECP 1.4.1: numbers next to each other and all valid formats are read correctly.
+
+**Fixed**
+- Current readings of sensors that measure both directions show as negative instead of about 65.5 A.
+- Packets of channels that were just added or changed are decrypted in the RX log right after connecting.
+- Link previews never fetch addresses inside your own network.
+
+Database schema v4; existing data is kept. Backups include the Watchlist and quick replies under the iPhone app's names.
+
 ## 1.2.0
 
 Brings the Windows app up to date with MeshCore One 1.7.1 (from 1.6.2).

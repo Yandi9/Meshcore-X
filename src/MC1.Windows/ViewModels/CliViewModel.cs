@@ -48,7 +48,23 @@ public sealed partial class CliViewModel : ToolPage
         "get txdelay", "set txdelay ", "get direct.txdelay", "set direct.txdelay ", "get guest.password", "set guest.password ", "password ",
         "get allow.read.only", "set allow.read.only on", "set allow.read.only off", "get multi.acks", "set multi.acks ", "get bridge.enabled",
         "get agc.reset.interval", "set agc.reset.interval ", "get int.thresh", "set int.thresh ", "region", "region list", "log start", "log stop", "log erase",
-        "erase", "clear stats", "powersaving", "powersaving on", "powersaving off", "get path.hash.mode", "set path.hash.mode ",
+        "erase", "clear stats", "powersaving", "powersaving on", "powersaving off", "get path.hash.mode", "set path.hash.mode 0", "set path.hash.mode 1", "set path.hash.mode 2",
+        "get ro.password", "set ro.password ", "get advert.loc", "set advert.loc none", "set advert.loc share", "set advert.loc prefs",
+        "get flood.max.advert", "set flood.max.advert ", "get flood.max.unscoped", "set flood.max.unscoped ", "get loop.detect", "set loop.detect off",
+        "set loop.detect minimal", "set loop.detect moderate", "set loop.detect strict", "get cad", "set cad on", "set cad off", "get radio.rxgain", "set radio.rxgain ",
+        "get radio.fem.rxgain", "set radio.fem.rxgain ", "get radio.fem.txgain", "set radio.fem.txgain ", "get dutycycle", "set dutycycle ",
+        "get adc.multiplier", "set adc.multiplier ", "get role", "get public.key", "get bootloader.ver", "discover.neighbors", "neighbor.remove ", "start ota",
+        "sensor list", "sensor get ", "sensor set ", "region get ", "region put ", "region remove ", "region allowf ", "region denyf ", "region home", "region default", "region save",
+        "region list allowed", "region list denied", .. RadioCliCompletion.GpsLines(commonCli: true),
+    ];
+
+    /// <summary>What a sensor node answers.</summary>
+    private static readonly string[] SensorCommands =
+    [
+        "ver", "board", "clock", "clock sync", "clkreboot", "password ", "reboot", "poweroff", "shutdown", "advert", "advert.zerohop", "sensor list", "sensor get ", "sensor set ",
+        "get role", "get public.key", "get name", "set name ", "get radio", "set radio ", "get tx", "set tx ", "get lat", "set lat ", "get lon", "set lon ",
+        "get ro.password", "set ro.password ", "get guest.password", "set guest.password ", "get advert.loc", "set advert.loc none", "set advert.loc share", "set advert.loc prefs",
+        .. RadioCliCompletion.GpsLines(commonCli: true),
     ];
 
     private static readonly string[] LocalCommands =
@@ -162,9 +178,9 @@ public sealed partial class CliViewModel : ToolPage
             IEnumerable<string> local = LocalCommands.Concat(SessionCommands);
             return Core.Device.SupportsRadioCli ? local.Concat(RadioCliCompletion.LocalRadioLines()) : local;
         }
-        // A room never offers repeat mode.
-        IEnumerable<string> remote = RemoteCommands;
-        if (Target.Contact?.ContactType == ContactType.Room) remote = remote.Where(s => !s.Contains(" repeat", StringComparison.Ordinal));
+        // A room never offers repeat mode or a read-only password.
+        IEnumerable<string> remote = Target.Contact?.ContactType == ContactType.Sensor ? SensorCommands : RemoteCommands;
+        if (Target.Contact?.ContactType == ContactType.Room) remote = remote.Where(s => !s.Contains(" repeat", StringComparison.Ordinal) && !s.Contains("ro.password", StringComparison.Ordinal));
         return remote.Concat(SessionCommands);
     }
 

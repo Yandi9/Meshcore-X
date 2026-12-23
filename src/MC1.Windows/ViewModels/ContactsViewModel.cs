@@ -27,6 +27,8 @@ public sealed class ContactRow
     public string UnreadText => Contact.UnreadCount > 99 ? "99+" : Contact.UnreadCount.ToString();
     public bool IsFavorite => Contact.IsFavorite;
     public bool IsBlocked => Contact.IsBlocked;
+    public bool CanAddToWatchlist => !Contact.IsWatched && AppHost.Core.Watchlist.CanWatch(Contact);
+    public bool IsWatched => Contact.IsWatched;
     /// <summary>Blocking hides a companion's messages (as on the iPhone, offered for companions).</summary>
     public bool CanBlock => Contact.ContactType == ContactType.Chat && !Contact.IsBlocked;
     public bool CanMessage => (Contact.ContactType is ContactType.Chat or ContactType.Room or ContactType.Sensor) && !Contact.IsBlocked;
@@ -48,6 +50,7 @@ public sealed partial class ContactsViewModel : ViewModelBase
 {
     private readonly MainWindowViewModel _main;
     private readonly Debouncer _reload;
+    private readonly Debouncer _watch;
     private List<ContactRecord> _contacts = new();
 
     public ContactsViewModel(MainWindowViewModel main)
@@ -62,7 +65,12 @@ public sealed partial class ContactsViewModel : ViewModelBase
         {
             IsRadioReady = Core.IsReady;
             Detail?.UpdateRadioState();
+            ReloadWatchlist();
         }));
+        void WatchlistChanged() => _watch.Trigger();
+        _watch = new Debouncer(TimeSpan.FromMilliseconds(80), ReloadWatchlist);
+        Core.Watchlist.Changed += WatchlistChanged;
+        Track(() => Core.Watchlist.Changed -= WatchlistChanged);
     }
 
     /// <summary>Connected and synced: radio commands (favourite) can run.</summary>
@@ -152,6 +160,7 @@ public sealed partial class ContactsViewModel : ViewModelBase
     {
         _contacts = Core.Contacts.GetAll().ToList();
         ApplyFilter();
+        ReloadWatchlist();
         Discovered.Clear();
         foreach (var d in Core.Contacts.GetDiscovered()) Discovered.Add(new DiscoveredRow { Node = d });
         _blockedSenders = Core.Contacts.BlockedSenders().ToList();
@@ -280,6 +289,8 @@ public sealed partial class ContactsViewModel : ViewModelBase
     [RelayCommand]
     private void UnblockSender(BlockedSenderRecord s) { Core.Contacts.UnblockChannelSender(s.Name); Reload(); }
 
+    [RelayCommand] private Task ToggleWatchedRow(ContactRow row) => SetWatchedAsync(row.Contact, !row.Contact.IsWatched);
+
     // Row context menu (right-click): Message, Block, Favorite, then Remove last.
 
     [RelayCommand]
@@ -315,6 +326,95 @@ public sealed partial class ContactsViewModel : ViewModelBase
     }
 }
 
+// The Watchlist at the top of the page.
+public sealed partial class ContactsViewModel
+{
+    public ObservableCollection<WatchItem> Watchlist { get; } = [];
+    [ObservableProperty] private bool _hasWatchlist;
+    [ObservableProperty] private bool _isWatchlistOpen = true;
+    [ObservableProperty] private bool _isRefreshingWatchlist;
+    [ObservableProperty] private string _watchlistProgress = "";
+    [ObservableProperty] private bool _canRefreshWatchlist;
+    /// <summary>Some didn't answer last time: offer to skip them, or to ask only them.</summary>
+    [ObservableProperty] private bool _watchlistHasFailures;
+    [ObservableProperty] private string _refreshAllText = "";
+    [ObservableProperty] private string _refreshActiveText = "";
+    [ObservableProperty] private string _retryFailedText = "";
+
+    private void ReloadWatchlist()
+    {
+        var rows = Core.Watchlist.Rows().Select(WatchItem.From).ToList();
+        if (!rows.SequenceEqual(Watchlist))
+        {
+            // Only what changed, so the list doesn't flicker while a refresh goes through it.
+            for (var i = 0; i < rows.Count; i++)
+                if (i >= Watchlist.Count) Watchlist.Add(rows[i]);
+                else if (Watchlist[i] != rows[i]) Watchlist[i] = rows[i];
+            while (Watchlist.Count > rows.Count) Watchlist.RemoveAt(Watchlist.Count - 1);
+        }
+        HasWatchlist = rows.Count > 0;
+        IsRefreshingWatchlist = Core.Watchlist.IsRefreshing;
+        var (done, total) = Core.Watchlist.Progress;
+        WatchlistProgress = IsRefreshingWatchlist ? L.F("Refreshing {0} of {1}", Math.Min(done + 1, total), total) : "";
+        CanRefreshWatchlist = Core.IsReady && !IsRefreshingWatchlist;
+        var failed = rows.Count(r => r.HasFailed);
+        WatchlistHasFailures = failed > 0 && failed < rows.Count;
+        RefreshAllText = L.F("Refresh all ({0})", rows.Count);
+        RefreshActiveText = L.F("Refresh the others ({0})", rows.Count - failed);
+        RetryFailedText = L.F("Retry failed ({0})", failed);
+    }
+
+    [RelayCommand]
+    private async Task RefreshWatchlist(string scope) => await Guard(() => Core.Watchlist.RefreshAsync(scope switch
+    {
+        "active" => WatchRefreshScope.SkippingFailed,
+        "failed" => WatchRefreshScope.FailedOnly,
+        _ => WatchRefreshScope.All,
+    }), L.T("Watchlist"));
+
+    [RelayCommand] private void StopWatchlist() => Core.Watchlist.Cancel();
+    [RelayCommand] private void OpenWatched(WatchItem item) => Select(item.Id);
+
+    [RelayCommand]
+    private Task Unwatch(WatchItem item) => Core.Contacts.Get(item.Id) is { } c ? SetWatchedAsync(c, false) : Task.CompletedTask;
+
+    internal static async Task SetWatchedAsync(ContactRecord contact, bool watched)
+    {
+        if (watched && !contact.IsFavorite)
+        {
+            if (!Core.IsReady) { await AppHost.Dialogs.ShowError(L.T("Not connected"), L.T("Connect to your radio first.")); return; }
+            if (!await AppHost.Dialogs.Confirm(L.F("Add {0} to the Watchlist?", contact.DisplayName),
+                    L.T("Adding to your Watchlist also makes this node a favorite, so your radio keeps it when its node list is full."), L.T("Add"))) return;
+        }
+        await Guard(() => Core.Watchlist.SetWatchedAsync(contact, watched), L.T("Watchlist"));
+    }
+}
+
+/// <summary>A node on the Watchlist, as shown.</summary>
+public sealed record WatchItem(string Id, string Name, string IconKey, string Color, string? Emoji, string Battery, string BatteryColor, bool IsLow, string Detail, bool IsBusy, bool HasFailed)
+{
+    public bool HasBattery => Battery.Length > 0;
+
+    public static WatchItem From(WatchRow r)
+    {
+        var c = r.Contact;
+        var detail = new List<string>();
+        if (r.Phase is { } phase) detail.Add(WatchlistService.PhaseText(phase));
+        else
+        {
+            if (r.Failure != WatchFailure.None) detail.Add(r.Failure == WatchFailure.NoReply ? L.T("No reply") : L.T("Couldn't refresh"));
+            else if (r.MissingBattery) detail.Add(L.T("Couldn't fetch battery"));
+            else if (r.MissingFirmware) detail.Add(L.T("Couldn't fetch firmware"));
+            detail.Add(r.CheckedAt is { } at ? L.F("Checked {0}", Formatters.AgoMs(at)) : L.T("Not checked"));
+            if (!string.IsNullOrEmpty(c.WatchFirmware)) detail.Add(L.F("Firmware {0}", c.WatchFirmware));
+        }
+        var low = r.BatteryPercent is <= 20;
+        return new(c.Id, c.DisplayName, Formatters.ContactIcon(c.ContactType), Formatters.ContactColor(c.ContactType), Formatters.AvatarEmoji(c.DisplayName),
+            r.BatteryPercent is { } p ? $"{p}%" : r.BatteryMv is { } mv ? $"{mv / 1000.0:0.00} V" : "", low ? "#DC2626" : r.BatteryPercent is <= 40 ? "#D97706" : "#16A34A", low,
+            string.Join(" · ", detail), r.Phase is not null, r.Failure != WatchFailure.None);
+    }
+}
+
 public sealed partial class ContactDetailViewModel : ViewModelBase
 {
     private readonly MainWindowViewModel _main;
@@ -347,9 +447,10 @@ public sealed partial class ContactDetailViewModel : ViewModelBase
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private NotificationLevel _notificationLevel;
     [ObservableProperty] private bool _hasTelemetry;
-    [ObservableProperty] private bool _shareTelemetryBase;
-    [ObservableProperty] private bool _shareTelemetryLocation;
-    [ObservableProperty] private bool _shareTelemetryEnvironment;
+    /// <summary>What this contact may request from the radio (companions only: other nodes don't ask).</summary>
+    [ObservableProperty] private ContactSharingViewModel? _sharing;
+    [ObservableProperty] private bool _isWatched;
+    [ObservableProperty] private bool _canWatch;
     /// <summary>A favourite change is waiting for the radio to confirm it.</summary>
     [ObservableProperty] private bool _isSettingFavorite;
     /// <summary>The favourite switch works only while the radio is ready, and not during a change.</summary>
@@ -360,6 +461,7 @@ public sealed partial class ContactDetailViewModel : ViewModelBase
     public void UpdateRadioState()
     {
         CanToggleFavorite = Core.IsReady && !IsSettingFavorite;
+        Sharing?.Refresh();
         UpdateRemoteCliState();
     }
 
@@ -387,10 +489,12 @@ public sealed partial class ContactDetailViewModel : ViewModelBase
             string.Join(" → ", PathEncoding.HopHexes(c.OutPath, c.HashSize).Select(h => Core.Contacts.ResolveHopName(Convert.FromHexString(h)) is { } n ? $"{n} ({h})" : h)));
         _refreshing = true;
         NotificationLevel = (NotificationLevel)c.NotificationLevel;
-        ShareTelemetryBase = c.ContactFlags.HasFlag(ContactFlags.TelemetryBase);
-        ShareTelemetryLocation = c.ContactFlags.HasFlag(ContactFlags.TelemetryLocation);
-        ShareTelemetryEnvironment = c.ContactFlags.HasFlag(ContactFlags.TelemetryEnvironment);
         _refreshing = false;
+        IsWatched = c.IsWatched;
+        CanWatch = !c.IsBlocked && (c.IsWatched || Core.Watchlist.CanWatch(c));
+        if (c.ContactType != ContactType.Chat) Sharing = null;
+        else if (Sharing is null) Sharing = new ContactSharingViewModel(c);
+        else Sharing.Refresh();
         Info.Clear();
         Info.Add(new(L.T("Public key"), Convert.ToHexString(c.PublicKey)[..16] + "…"));
         Info.Add(new(L.T("Last advert"), Formatters.AgoSeconds(c.LastAdvert)));
@@ -399,6 +503,7 @@ public sealed partial class ContactDetailViewModel : ViewModelBase
         if (c.HasLocation)
         {
             Info.Add(new(L.T("Location"), Formatters.Coordinates(c.Latitude, c.Longitude)));
+            if (MaidenheadLocator.Encode(c.Latitude, c.Longitude) is { } grid) Info.Add(new(L.T("Grid square"), grid));
             if (Core.SelfInfo is { } self && (self.Latitude != 0 || self.Longitude != 0))
                 Info.Add(new(L.T("Distance"), Formatters.Distance(RfCalculator.Distance(self.Latitude, self.Longitude, c.Latitude, c.Longitude))));
         }
@@ -465,15 +570,15 @@ public sealed partial class ContactDetailViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task SaveTelemetryPermissions() => await Run(async () =>
+    private async Task OpenSharingPermissions()
     {
-        var f = ContactFlags.None;
-        if (ShareTelemetryBase) f |= ContactFlags.TelemetryBase;
-        if (ShareTelemetryLocation) f |= ContactFlags.TelemetryLocation;
-        if (ShareTelemetryEnvironment) f |= ContactFlags.TelemetryEnvironment;
-        await Core.Contacts.SetTelemetryPermissionsAsync(Contact, f);
-        ActionResult = L.T("Telemetry sharing updated.");
-    }, e => L.F("Telemetry permissions failed: {0}", e));
+        await AppHost.Dialogs.ShowDialog(new TelemetrySharingViewModel(), L.T("Sharing permissions"), 640, 760);
+        Refresh();
+    }
+
+    /// <summary>Puts the node on the Watchlist or takes it off.</summary>
+    [RelayCommand]
+    private async Task ToggleWatched() => await ContactsViewModel.SetWatchedAsync(Contact, !Contact.IsWatched);
 
     [RelayCommand]
     private async Task Rename()

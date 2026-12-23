@@ -8,6 +8,27 @@ using MC1.Windows.Services;
 
 namespace MC1.Windows.ViewModels;
 
+/// <summary>A colour theme in the picker, with a small preview of a chat in light and in dark.</summary>
+public sealed partial class ColorThemeCard(AppPalette palette) : ObservableObject
+{
+    public AppPalette Palette { get; } = palette;
+    public string Name => Palette.Name;
+    public IReadOnlyList<ColorThemeSide> Sides { get; } = [new(palette.Light), new(palette.Dark)];
+    [ObservableProperty] private bool _isPicked;
+}
+
+public sealed class ColorThemeSide(IReadOnlyDictionary<string, string> colors)
+{
+    public string Background => colors["Background"];
+    public string Sidebar => colors["Sidebar"];
+    public string Border => colors["Border"];
+    public string BubbleIn => colors["BubbleIn"];
+    public string BubbleInText => colors["TextSecondary"];
+    public string BubbleOut => colors["BubbleOut"];
+    public string BubbleOutText => colors["BubbleOutText"];
+    public string Accent => colors["Accent"];
+}
+
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly MainWindowViewModel _main;
@@ -115,6 +136,26 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private string ThemeValue => ThemeValues[Math.Max(0, Array.IndexOf(_themeLabels, Theme))];
 
     private string ThemeLabel(string? value) => _themeLabels[Math.Max(0, Array.IndexOf(ThemeValues, value))];
+
+    /// <summary>The colour themes; the picked one shows at once in the whole app.</summary>
+    public IReadOnlyList<ColorThemeCard> ColorThemes { get; } = AppPalettes.All.Select(p => new ColorThemeCard(p)).ToList();
+
+    [RelayCommand]
+    private void PickColorTheme(ColorThemeCard card)
+    {
+        Core.Settings.Update(s => s.ColorTheme = card.Palette.Id);
+        AppPalettes.Apply(card.Palette.Id);
+        foreach (var c in ColorThemes) c.IsPicked = c == card;
+    }
+
+    public IReadOnlyList<string> BatteryLevels { get; } = LowBatteryAlerts.Choices.Select(c => $"{c}%").ToList();
+    /// <summary>Position of the warning level in <see cref="BatteryLevels"/>.</summary>
+    [ObservableProperty] private int _batteryLevelIndex;
+    public string BatteryAlertHint => LowBatteryAlerts.Levels(LowBatteryAlerts.Choices[Math.Clamp(BatteryLevelIndex, 0, LowBatteryAlerts.Choices.Count - 1)]) is [var first, var second]
+        ? L.F("Notifies you once at {0}% and again at {1}%.", first, second) : L.F("Notifies you once at {0}%.", LowBatteryAlerts.Critical);
+    partial void OnBatteryLevelIndexChanged(int value) => OnPropertyChanged(nameof(BatteryAlertHint));
+
+    [RelayCommand] private static Task OpenQuickReplies() => AppHost.Dialogs.ShowDialog(new QuickRepliesViewModel(), L.T("Quick replies"), 620, 720);
 
     [ObservableProperty] private bool _compactChatList;
     [ObservableProperty] private bool _showLinkPreviews;
@@ -336,6 +377,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         NotifyRoomMessages = s.NotifyRoomMessages;
         NotifyNewContacts = s.NotifyNewContacts;
         NotifyLowBattery = s.NotifyLowBattery;
+        BatteryLevelIndex = Math.Max(0, LowBatteryAlerts.Choices.ToList().IndexOf(LowBatteryAlerts.Normalize(s.LowBatteryThreshold)));
+        foreach (var c in ColorThemes) c.IsPicked = c.Palette == AppPalettes.Find(s.ColorTheme);
         NotificationSound = s.NotificationSound;
         MinimizeToTray = s.MinimizeToTray;
         UseMetricUnits = s.UseMetricUnits;
@@ -362,7 +405,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         if (_loading || e.PropertyName is nameof(TileCacheSize) or nameof(Message) or nameof(DefaultAppearance) or nameof(HasDefaultAppearance)
             or nameof(ChatToCustomize) or nameof(CustomizedSummary) or nameof(SelectedCategory) or nameof(CompactSidebar) or nameof(NoCustomizedChats)
             or nameof(StartWithWindows) or nameof(CanTransfer) or nameof(CanRestore) or nameof(PendingSummary) or nameof(DmAttemptsHint) or nameof(PathFallbackHint) or nameof(HasPendingRadioWrite) or nameof(CanApplyPending)
-            or nameof(LockScreenStatus) or nameof(HasWidget) or nameof(RadioSummary) or nameof(RadioSummaryTitle) or nameof(HasRadioSummary)
+            or nameof(LockScreenStatus) or nameof(BatteryAlertHint) or nameof(HasWidget) or nameof(RadioSummary) or nameof(RadioSummaryTitle) or nameof(HasRadioSummary)
             || e.PropertyName?.StartsWith("Is") == true || e.PropertyName?.StartsWith("Widget") == true) return;
         if (e.PropertyName == nameof(ChatThemesEnabled)) { ChatThemes.Enabled = ChatThemesEnabled; return; }
         if (e.PropertyName == nameof(ShowUnreadOnTaskbar))
@@ -390,6 +433,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             s.NotifyRoomMessages = NotifyRoomMessages;
             s.NotifyNewContacts = NotifyNewContacts;
             s.NotifyLowBattery = NotifyLowBattery;
+            s.LowBatteryThreshold = LowBatteryAlerts.Choices[Math.Clamp(BatteryLevelIndex, 0, LowBatteryAlerts.Choices.Count - 1)];
             s.NotificationSound = NotificationSound;
             s.MinimizeToTray = MinimizeToTray;
             s.UseMetricUnits = UseMetricUnits;

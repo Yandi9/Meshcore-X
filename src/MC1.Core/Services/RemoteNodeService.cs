@@ -6,15 +6,17 @@ using MeshCore;
 
 namespace MC1.Core.Services;
 
-public sealed class RemoteNodeException(string message) : Exception(message);
+public class RemoteNodeException(string message) : Exception(message);
 
-public sealed record LoginResult(bool Success, bool IsAdmin, RoomPermission Permission, DateTimeOffset? ServerTime);
+/// <summary>The node didn't answer in time.</summary>
+public sealed class RemoteNodeTimeoutException(string message) : RemoteNodeException(message);
+
+public sealed record LoginResult(bool Success, bool IsAdmin, RoomPermission Permission, DateTimeOffset? ServerTime, byte? FirmwareLevel = null);
 
 /// <summary>Repeater and room-server administration: login/keep-alive, status, telemetry, neighbours, CLI.</summary>
 public sealed partial class RemoteNodeService(MeshApp app)
 {
     private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(90);
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<LoginResult>> _pendingLogins = new();
     private readonly ConcurrentDictionary<string, PendingCli> _pendingCli = new();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _keepAlives = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cliSlots = new();
@@ -49,97 +51,47 @@ public sealed partial class RemoteNodeService(MeshApp app)
     public void ForgetPassword(byte[] key) => app.Secrets.DeletePassword(key);
 
     /// <summary>Logs into a repeater or room server. An empty password logs in as guest.</summary>
-    public async Task<LoginResult> LoginAsync(ContactRecord contact, string? password, bool remember, IProgress<int>? timeoutSeconds = null, CancellationToken ct = default)
+    public async Task<LoginResult> LoginAsync(ContactRecord contact, string? password, bool remember, IProgress<int>? timeoutSeconds = null, CancellationToken ct = default,
+        MeshRequestPriority priority = MeshRequestPriority.Interactive)
     {
-        try { return await LoginOnceAsync(contact, password, remember, timeoutSeconds, ct).ConfigureAwait(false); }
-        catch (LoginTimedOut) when (!contact.IsFloodRouted && app.Settings.Current.RemoteFloodFallback)
+        try
         {
-            // Path fallback: the stored route may be stale. Clear it and try once by flood.
-            app.Log.Info("Remote", $"No login reply over the direct path to {contact.DisplayName}; retrying via flood");
-            ContactRecord flood;
-            try
-            {
-                await app.RequireSession().ResetPathAsync(contact.PublicKey, ct).ConfigureAwait(false);
-                flood = await app.Contacts.RefreshFromRadioAsync(contact).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // A failed reset reports the original timeout; the path stays as it was.
-                app.Log.Warn("Remote", "Path reset failed: " + ex.Message);
-                throw new RemoteNodeException(L.T("No response from the node (timed out)."));
-            }
-            try { return await LoginOnceAsync(flood, password, remember, timeoutSeconds, ct).ConfigureAwait(false); }
-            catch (LoginTimedOut) { throw new RemoteNodeException(L.T("No response from the node (timed out).")); }
+            return await WithFloodRecovery(contact, c => LoginOnceAsync(c, password, remember, timeoutSeconds, ct, priority), ct).ConfigureAwait(false);
         }
-        catch (LoginTimedOut) { throw new RemoteNodeException(L.T("No response from the node (timed out).")); }
+        catch (MeshCoreException ex) when (ex.Kind == MeshCoreErrorKind.Timeout)
+        {
+            throw new RemoteNodeTimeoutException(L.T("No response from the node (timed out)."));
+        }
     }
 
-    /// <summary>No login reply arrived in time (internal; surfaced as a <see cref="RemoteNodeException"/>).</summary>
-    private sealed class LoginTimedOut : Exception;
-
-    private async Task<LoginResult> LoginOnceAsync(ContactRecord contact, string? password, bool remember, IProgress<int>? timeoutSeconds, CancellationToken ct)
+    private async Task<LoginResult> LoginOnceAsync(ContactRecord contact, string? password, bool remember, IProgress<int>? timeoutSeconds, CancellationToken ct, MeshRequestPriority priority)
     {
         var session = app.RequireSession();
         var remote = GetOrCreateSession(contact);
         var pwd = password ?? app.Secrets.GetPassword(contact.PublicKey) ?? "";
-        var prefix = Prefix(contact.PublicKey);
-        var tcs = new TaskCompletionSource<LoginResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (_pendingLogins.TryRemove(prefix, out var old)) old.TrySetCanceled();
-        _pendingLogins[prefix] = tcs;
-        try
+        TimeSpan Budget(MessageSentInfo sent)
         {
-            MessageSentInfo sent;
-            try { sent = await session.SendLoginAsync(contact.PublicKey, pwd, ct).ConfigureAwait(false); }
-            catch (MeshCoreException ex) when (ex.FirmwareError == ErrorCode.NotFound)
-            {
-                // The radio lost this contact; re-add it (flood routed) and retry once.
-                await session.AddContactAsync(contact.ToMeshContact() with { OutPathLength = 0xFF, OutPath = [] }, ct).ConfigureAwait(false);
-                sent = await session.SendLoginAsync(contact.PublicKey, pwd, ct).ConfigureAwait(false);
-            }
-            var byPath = TimeSpan.FromSeconds(Math.Min(60, 5 + 10 * contact.HopCount + (contact.IsFloodRouted ? 10 : 0)));
-            var firmware = TimeSpan.FromMilliseconds(sent.SuggestedTimeoutMs * 2.0);
-            var timeout = TimeSpan.FromSeconds(Math.Min(20, Math.Max(firmware.TotalSeconds, byPath.TotalSeconds)));
+            var timeout = RemoteTimeouts.Login(sent, contact.HopCount);
             timeoutSeconds?.Report((int)Math.Ceiling(timeout.TotalSeconds));
-            var retransmit = TimeSpan.FromMilliseconds(Math.Max(1000, sent.SuggestedTimeoutMs));
-            var deadline = DateTime.UtcNow + timeout;
-            while (DateTime.UtcNow < deadline)
-            {
-                var wait = deadline - DateTime.UtcNow < retransmit ? deadline - DateTime.UtcNow : retransmit;
-                var done = await Task.WhenAny(tcs.Task, Task.Delay(wait, ct)).ConfigureAwait(false);
-                if (done == tcs.Task) break;
-                if (DateTime.UtcNow >= deadline) break;
-                try { await session.SendLoginAsync(contact.PublicKey, pwd, ct).ConfigureAwait(false); } catch (Exception ex) { app.Log.Debug("Remote", "Login retransmit failed: " + ex.Message); }
-            }
-            if (!tcs.Task.IsCompleted) throw new LoginTimedOut();
-            var result = await tcs.Task.ConfigureAwait(false);
-            if (!result.Success) throw new RemoteNodeException(L.T("Login failed — wrong password?"));
-            app.Db.SetRemoteSessionConnected(remote.Id, true, result.Permission);
-            if (remember && password is not null) app.Secrets.SetPassword(contact.PublicKey, password);
-            StartKeepAlive(remote.Id);
-            app.Notify(DataKind.Sessions, remote.Id);
-            SessionStateChanged?.Invoke(remote.Id, true);
-            return result;
+            return timeout;
         }
-        finally { _pendingLogins.TryRemove(new KeyValuePair<string, TaskCompletionSource<LoginResult>>(prefix, tcs)); }
-    }
-
-    internal void HandleLoginResult(byte[] prefix, bool success, LoginInfo? info)
-    {
-        var key = Prefix(prefix);
-        if (!_pendingLogins.TryRemove(key, out var tcs))
+        LoginInfo? info;
+        try { info = await session.LoginAsync(contact.PublicKey, pwd, Budget, priority, ct).ConfigureAwait(false); }
+        catch (MeshCoreException ex) when (ex.FirmwareError == ErrorCode.NotFound)
         {
-            app.Log.Debug("Remote", $"Unmatched login result for {key}");
-            return;
+            // The radio lost this contact; re-add it (flood routed) and retry once.
+            await session.AddContactAsync(contact.ToMeshContact() with { OutPathLength = 0xFF, OutPath = [] }, ct).ConfigureAwait(false);
+            info = await session.LoginAsync(contact.PublicKey, pwd, Budget, priority, ct).ConfigureAwait(false);
         }
-        tcs.TrySetResult(success && info is not null
-            ? new LoginResult(true, info.IsAdmin, (RoomPermission)info.Permissions, info.ServerTime)
-            : new LoginResult(false, false, RoomPermission.Guest, null));
-    }
-
-    internal void HandleLoginFailedUnknown()
-    {
-        if (_pendingLogins.Count == 1 && _pendingLogins.Keys.First() is var k && _pendingLogins.TryRemove(k, out var tcs))
-            tcs.TrySetResult(new LoginResult(false, false, RoomPermission.Guest, null));
+        if (info is null) throw new RemoteNodeException(L.T("Login failed — wrong password?"));
+        var result = new LoginResult(true, info.IsAdmin, (RoomPermission)info.Permissions, info.ServerTime, info.FirmwareLevel);
+        app.Db.SetRemoteSessionConnected(remote.Id, true, result.Permission);
+        if (remember && password is not null) app.Secrets.SetPassword(contact.PublicKey, password);
+        // A background check only reads the status: nothing has to be kept alive for it.
+        if (priority == MeshRequestPriority.Interactive) StartKeepAlive(remote.Id);
+        app.Notify(DataKind.Sessions, remote.Id);
+        SessionStateChanged?.Invoke(remote.Id, true);
+        return result;
     }
 
     public async Task LogoutAsync(RemoteSessionRecord remote)
@@ -211,17 +163,15 @@ public sealed partial class RemoteNodeService(MeshApp app)
     internal void OnDisconnected()
     {
         foreach (var k in _keepAlives.Keys.ToList()) StopKeepAlive(k);
-        foreach (var p in _pendingLogins.Values) p.TrySetCanceled();
-        _pendingLogins.Clear();
         foreach (var c in _pendingCli.Values) c.Tcs.TrySetException(new RemoteNodeException(L.T("Disconnected from radio")));
         _pendingCli.Clear();
     }
 
     // MARK: Status / telemetry / neighbours
 
-    public async Task<StatusResponse> RequestStatusAsync(ContactRecord contact, CancellationToken ct = default)
+    public async Task<StatusResponse> RequestStatusAsync(ContactRecord contact, CancellationToken ct = default, MeshRequestPriority priority = MeshRequestPriority.Interactive)
     {
-        var s = await WithFloodRecovery(contact, () => app.RequireSession().RequestStatusAsync(contact.PublicKey, contact.ContactType, ct)).ConfigureAwait(false);
+        var s = await WithFloodRecovery(contact, _ => app.RequireSession().RequestStatusAsync(contact.PublicKey, contact.ContactType, ct, priority), ct, priority).ConfigureAwait(false);
         RecordStatus(s, contact.PublicKey);
         return s;
     }
@@ -244,9 +194,9 @@ public sealed partial class RemoteNodeService(MeshApp app)
         app.Notify(DataKind.Snapshots, Convert.ToHexString(key));
     }
 
-    public async Task<TelemetryResponse> RequestTelemetryAsync(ContactRecord contact, CancellationToken ct = default)
+    public async Task<TelemetryResponse> RequestTelemetryAsync(ContactRecord contact, CancellationToken ct = default, MeshRequestPriority priority = MeshRequestPriority.Interactive)
     {
-        var t = await WithFloodRecovery(contact, () => app.RequireSession().RequestTelemetryAsync(contact.PublicKey, ct)).ConfigureAwait(false);
+        var t = await WithFloodRecovery(contact, _ => app.RequireSession().RequestTelemetryAsync(contact.PublicKey, ct, priority), ct, priority).ConfigureAwait(false);
         var radioId = app.RequireRadioId();
         var points = t.DataPoints.Select(p => new { ch = p.Channel, type = p.Type.ToString(), name = p.Type.DisplayName(), value = p.Value.NumericValue, text = p.FormattedValue }).ToList();
         app.Db.SaveSnapshot(new NodeSnapshotRecord
@@ -272,7 +222,7 @@ public sealed partial class RemoteNodeService(MeshApp app)
 
     public async Task<NeighboursResponse> RequestNeighboursAsync(ContactRecord contact, CancellationToken ct = default)
     {
-        var n = await WithFloodRecovery(contact, () => app.RequireSession().FetchAllNeighboursAsync(contact.PublicKey, ct: ct)).ConfigureAwait(false);
+        var n = await WithFloodRecovery(contact, _ => app.RequireSession().FetchAllNeighboursAsync(contact.PublicKey, ct: ct), ct).ConfigureAwait(false);
         var radioId = app.RequireRadioId();
         app.Db.SaveSnapshot(new NodeSnapshotRecord
         {
@@ -283,30 +233,102 @@ public sealed partial class RemoteNodeService(MeshApp app)
         return n;
     }
 
-    public Task<OwnerInfoResponse> RequestOwnerInfoAsync(ContactRecord contact, CancellationToken ct = default) =>
-        WithFloodRecovery(contact, () => app.RequireSession().RequestOwnerInfoAsync(contact.PublicKey, ct));
+    public Task<OwnerInfoResponse> RequestOwnerInfoAsync(ContactRecord contact, CancellationToken ct = default, MeshRequestPriority priority = MeshRequestPriority.Interactive) =>
+        WithFloodRecovery(contact, _ => app.RequireSession().RequestOwnerInfoAsync(contact.PublicKey, ct, priority), ct, priority);
 
     public Task<AclResponse> RequestAclAsync(ContactRecord contact, CancellationToken ct = default) =>
-        WithFloodRecovery(contact, () => app.RequireSession().RequestAclAsync(contact.PublicKey, ct));
+        WithFloodRecovery(contact, _ => app.RequireSession().RequestAclAsync(contact.PublicKey, ct), ct);
 
     public Task<MmaResponse> RequestMmaAsync(ContactRecord contact, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default) =>
-        WithFloodRecovery(contact, () => app.RequireSession().RequestMmaAsync(contact.PublicKey, from, to, ct));
+        WithFloodRecovery(contact, _ => app.RequireSession().RequestMmaAsync(contact.PublicKey, from, to, ct), ct);
 
     public Task<IReadOnlyList<string>> RequestRegionsAsync(ContactRecord contact, CancellationToken ct = default) =>
         app.RequireSession().RequestRegionsAsync(contact.ToMeshContact(), ct);
 
-    /// <summary>On timeout over a stored direct path, resets to flood once and retries (path may be stale) — unless "Path
-    /// fallback" is off, which leaves the path in place.</summary>
-    private async Task<T> WithFloodRecovery<T>(ContactRecord contact, Func<Task<T>> op)
+    private readonly ConcurrentDictionary<string, DateTime> _failedRepairs = new();
+    private readonly ConcurrentDictionary<string, MeshContact> _pathsToRestore = new();
+
+    /// <summary>
+    /// When a request over a stored direct path gets no answer, the path may be stale: it's cleared and the request is made
+    /// once more by flood. If that doesn't help either, the old path is put back, so a node that was only out of reach for
+    /// a while keeps its route. Background requests never touch the path, and neither does anything while "Path fallback" is off.
+    /// </summary>
+    private async Task<T> WithFloodRecovery<T>(ContactRecord contact, Func<ContactRecord, Task<T>> op, CancellationToken ct, MeshRequestPriority priority = MeshRequestPriority.Interactive)
     {
-        try { return await op().ConfigureAwait(false); }
-        catch (MeshCoreException ex) when (ex.Kind == MeshCoreErrorKind.Timeout && !contact.IsFloodRouted && app.Settings.Current.RemoteFloodFallback)
+        try { return await op(contact).ConfigureAwait(false); }
+        catch (MeshCoreException ex) when (ex.Kind == MeshCoreErrorKind.Timeout && priority == MeshRequestPriority.Interactive && MayRepair(contact))
         {
-            app.Log.Info("Remote", $"Timeout over direct path to {contact.DisplayName}; retrying via flood");
-            await app.RequireSession().ResetPathAsync(contact.PublicKey).ConfigureAwait(false);
-            await app.Contacts.RefreshFromRadioAsync(contact).ConfigureAwait(false);
-            return await op().ConfigureAwait(false);
+            if (await StoredDirectPathAsync(contact, ct).ConfigureAwait(false) is not { } saved) throw;
+            app.Log.Info("Remote", $"No reply over the direct path to {contact.DisplayName}; retrying via flood");
+            var asked = false;
+            try
+            {
+                ContactRecord flood;
+                try
+                {
+                    await app.RequireSession().ResetPathAsync(contact.PublicKey, CancellationToken.None).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    flood = await app.Contacts.RefreshFromRadioAsync(contact).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    app.Log.Warn("Remote", "Path reset failed: " + e.Message);
+                    throw ex; // the first timeout is what the user needs to know
+                }
+                asked = true;
+                return await op(flood).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                await RestorePathAsync(contact, saved).ConfigureAwait(false);
+                if (asked && e is MeshCoreException { Kind: MeshCoreErrorKind.Timeout })
+                    _failedRepairs[contact.PublicKeyHex] = DateTime.UtcNow + RemoteTimeouts.FailedRepairWindow;
+                throw;
+            }
         }
+    }
+
+    private bool MayRepair(ContactRecord contact) =>
+        !contact.IsFloodRouted && app.Settings.Current.RemoteFloodFallback
+        && !(_failedRepairs.TryGetValue(contact.PublicKeyHex, out var until) && until > DateTime.UtcNow);
+
+    /// <summary>The contact as the radio has it now, when it's routed over a path (null: it isn't, or can't be read).</summary>
+    private async Task<MeshContact?> StoredDirectPathAsync(ContactRecord contact, CancellationToken ct)
+    {
+        try
+        {
+            var live = await app.RequireSession().GetContactAsync(contact.PublicKey, ct: ct).ConfigureAwait(false);
+            return live is { OutPathLength: not PacketBuilder.FloodPathSentinel } ? live : null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; }
+    }
+
+    private async Task RestorePathAsync(ContactRecord contact, MeshContact saved)
+    {
+        try
+        {
+            var session = app.RequireSession();
+            var now = await session.GetContactAsync(contact.PublicKey).ConfigureAwait(false);
+            // A route learned meanwhile is better than the old one.
+            if (now is { OutPathLength: PacketBuilder.FloodPathSentinel })
+                await session.UpdateContactAsync(now with { OutPathLength = saved.OutPathLength, OutPath = saved.OutPath }).ConfigureAwait(false);
+            _pathsToRestore.TryRemove(contact.PublicKeyHex, out _);
+            await app.Contacts.RefreshFromRadioAsync(contact).ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            // The link dropped in between: the path is put back after the next connection.
+            _pathsToRestore[contact.PublicKeyHex] = saved;
+            app.Log.Warn("Remote", $"The path to {contact.DisplayName} couldn't be put back yet: {e.Message}");
+        }
+    }
+
+    /// <summary>Puts back paths that a dropped connection left cleared (run after the contacts are synced).</summary>
+    internal async Task RestorePendingPathsAsync()
+    {
+        foreach (var (hex, saved) in _pathsToRestore.ToArray())
+            if (app.RadioId is { } id && app.Db.GetContactByKey(id, Convert.FromHexString(hex)) is { } contact)
+                await RestorePathAsync(contact, saved).ConfigureAwait(false);
     }
 
     public IReadOnlyList<NodeSnapshotRecord> History(ContactRecord contact, TimeSpan window) =>
@@ -319,10 +341,47 @@ public sealed partial class RemoteNodeService(MeshApp app)
     // MARK: CLI
 
     /// <summary>Sends a CLI command to an admin session and waits for the textual reply.</summary>
+    /// <remarks>When the node doesn't answer over its stored path, the route is checked by flood, and a command that only
+    /// reads something is sent once more. One that changes something isn't repeated: it may have arrived.</remarks>
     public async Task<string> SendCliAsync(ContactRecord contact, string command, TimeSpan? timeout = null, bool acceptAny = true, CancellationToken ct = default)
     {
-        var session = app.RequireSession();
         command = CliResponse.RewriteCommand(command);
+        try { return await SendCliOnceAsync(contact, command, timeout, acceptAny, ct).ConfigureAwait(false); }
+        catch (CliTimedOut) when (MayRepair(contact))
+        {
+            try
+            {
+                if (contact.ContactType == ContactType.Sensor)
+                    await WithFloodProbe(contact, () => app.RequireSession().RequestTelemetryAsync(contact.PublicKey, ct), ct).ConfigureAwait(false);
+                else
+                    await WithFloodProbe(contact, () => app.RequireSession().RequestStatusAsync(contact.PublicKey, contact.ContactType, ct), ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { throw new RemoteNodeTimeoutException(L.T("No reply from the node (timed out).")); }
+            if (!RemoteCliNoReply.IsReadOnly(command)) throw new RemoteNodeTimeoutException(L.T("No reply from the node (timed out)."));
+            await Task.Delay(RemoteTimeouts.PathSettle, ct).ConfigureAwait(false);
+            try { return await SendCliOnceAsync(contact, command, timeout, acceptAny, ct).ConfigureAwait(false); }
+            catch (CliTimedOut) { throw new RemoteNodeTimeoutException(L.T("No reply from the node (timed out).")); }
+        }
+        catch (CliTimedOut) { throw new RemoteNodeTimeoutException(L.T("No reply from the node (timed out).")); }
+    }
+
+    private sealed class CliTimedOut : Exception;
+
+    /// <summary>Makes <paramref name="op"/> by flood only: the direct path has just failed.</summary>
+    private Task<T> WithFloodProbe<T>(ContactRecord contact, Func<Task<T>> op, CancellationToken ct)
+    {
+        var first = true;
+        return WithFloodRecovery(contact, _ =>
+        {
+            if (!first) return op();
+            first = false;
+            return Task.FromException<T>(MeshCoreException.Timeout());
+        }, ct);
+    }
+
+    private async Task<string> SendCliOnceAsync(ContactRecord contact, string command, TimeSpan? timeout, bool acceptAny, CancellationToken ct)
+    {
+        var session = app.RequireSession();
         var prefix = Prefix(contact.PublicKey);
         var slot = _cliSlots.GetOrAdd(prefix, _ => new SemaphoreSlim(1, 1));
         await slot.WaitAsync(ct).ConfigureAwait(false);
@@ -340,17 +399,19 @@ public sealed partial class RemoteNodeService(MeshApp app)
                     case RemoteCliNoReplyKind.Reboot: return L.T("Reboot command sent.");
                     case RemoteCliNoReplyKind.PowerOff: return L.T("Power off command sent.");
                 }
-                var requested = timeout ?? TimeSpan.FromSeconds(10);
-                var fw = TimeSpan.FromMilliseconds(sent.SuggestedTimeoutMs * 2.0);
-                var effective = TimeSpan.FromSeconds(Math.Min(15, Math.Max(requested.TotalSeconds, fw.TotalSeconds)));
-                var deadline = DateTime.UtcNow + effective;
+                var deadline = DateTime.UtcNow + RemoteTimeouts.Cli(sent, timeout ?? RemoteTimeouts.CliDefault);
+                var poll = TimeSpan.FromMilliseconds(500);
                 while (!pending.Tcs.Task.IsCompleted && DateTime.UtcNow < deadline)
                 {
                     // Replies arrive as queued messages; nudge the radio in case no "messages waiting" push came.
-                    try { await session.GetMessageAsync(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false); } catch { /* ignore */ }
-                    await Task.WhenAny(pending.Tcs.Task, Task.Delay(300, ct)).ConfigureAwait(false);
+                    var more = false;
+                    try { more = await session.GetMessageAsync(poll, ct).ConfigureAwait(false) is not MessageResult.NoMoreMessages; }
+                    catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { /* a single poll can miss the reply */ }
+                    if (more) continue; // the reply may be right behind the other messages
+                    await Task.WhenAny(pending.Tcs.Task, Task.Delay(poll, ct)).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
                 }
-                if (!pending.Tcs.Task.IsCompleted) throw new RemoteNodeException(L.T("No reply from the node (timed out)."));
+                if (!pending.Tcs.Task.IsCompleted) throw new CliTimedOut();
                 var reply = await pending.Tcs.Task.ConfigureAwait(false);
                 HandlePasswordChange(contact, command, reply);
                 return reply;

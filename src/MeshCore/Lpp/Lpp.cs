@@ -163,7 +163,7 @@ public static class LppDecoder
         LppSensorType.Temperature => new LppValue.Float(I16(d) / 10.0),
         LppSensorType.Barometer => new LppValue.Float(U16(d) / 10.0),
         LppSensorType.Voltage => new LppValue.Float(U16(d) / 100.0),
-        LppSensorType.Current => new LppValue.Float(U16(d) / 1000.0), // unsigned milliamps (0–65.535 A)
+        LppSensorType.Current => new LppValue.Float(I16(d) / 1000.0), // signed: sensors that measure both ways report charging as negative
         LppSensorType.Illuminance => new LppValue.Integer(U16(d)),
         LppSensorType.Altitude => new LppValue.Float(I16(d)),
         LppSensorType.Load => new LppValue.Float(I24(d, 0) / 1000.0),
@@ -187,7 +187,7 @@ public static class LppDecoder
         LppSensorType.Temperature => I16(d) / 10.0,
         LppSensorType.Barometer => U16(d) / 10.0,
         LppSensorType.Voltage => U16(d) / 100.0,
-        LppSensorType.Current => U16(d) / 1000.0,
+        LppSensorType.Current => I16(d) / 1000.0,
         LppSensorType.Illuminance or LppSensorType.Concentration or LppSensorType.Power or LppSensorType.Direction => U16(d),
         LppSensorType.Altitude => I16(d),
         LppSensorType.Load => I24(d, 0) / 1000.0,
@@ -236,5 +236,5 @@ public sealed class LppEncoder
     public LppEncoder AddGyrometer(byte ch, double x, double y, double z) { Header(ch, LppSensorType.Gyrometer); I16((short)(x * 100)); I16((short)(y * 100)); I16((short)(z * 100)); return this; }
     public LppEncoder AddGps(byte ch, double lat, double lon, double alt) { Header(ch, LppSensorType.Gps); I24((int)(lat * 10000)); I24((int)(lon * 10000)); I24((int)(alt * 100)); return this; }
     public LppEncoder AddVoltage(byte ch, double volts) { Header(ch, LppSensorType.Voltage); U16((ushort)(volts * 100)); return this; }
-    public LppEncoder AddCurrent(byte ch, ushort mA) { Header(ch, LppSensorType.Current); U16(mA); return this; }
+    public LppEncoder AddCurrent(byte ch, short mA) { Header(ch, LppSensorType.Current); I16(mA); return this; }
 }

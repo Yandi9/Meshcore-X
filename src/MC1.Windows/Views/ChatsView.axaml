@@ -25,7 +25,7 @@
             <PathIcon Data="{StaticResource Icon.Plus}" />
           </Button>
         </Grid>
-        <TextBox DockPanel.Dock="Top" Margin="14,4,14,6" Watermark="{l:T 'Search'}" Text="{Binding Search}">
+        <TextBox DockPanel.Dock="Top" Margin="14,4,14,6" Watermark="{l:T 'Search chats and messages'}" Text="{Binding Search}">
           <TextBox.InnerLeftContent>
             <PathIcon Classes="small" Data="{StaticResource Icon.Magnify}" Margin="8,0,0,0" Foreground="{DynamicResource App.TextTertiary}" />
           </TextBox.InnerLeftContent>
@@ -59,7 +59,7 @@
           </ListBox.ItemTemplate>
         </ListBox>
         <Grid>
-          <ListBox x:Name="ConversationList" Classes="plain chatlist" ItemsSource="{Binding ListRows}" SelectedItem="{Binding Selected}">
+          <ListBox x:Name="ConversationList" Classes="plain chatlist" ItemsSource="{Binding ListRows}" SelectedItem="{Binding SelectedRow}">
             <ListBox.Styles>
               <!-- Section headings ("Pinned", "Chats"): not selectable, no row chrome. -->
               <Style Selector="ListBox.chatlist ListBoxItem.sectionheader">
@@ -72,6 +72,16 @@
               <DataTemplate DataType="vm:ChatSectionHeader">
                 <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource App.TextSecondary}" />
               </DataTemplate>
+              <DataTemplate DataType="vm:MessageHitItem">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Background="Transparent">
+                  <TextBlock Classes="chattitle" TextTrimming="CharacterEllipsis"><Run Text="{Binding ChatTitle}" /></TextBlock>
+                  <TextBlock Grid.Column="1" Text="{Binding TimeText}" Classes="tertiary" VerticalAlignment="Center" Margin="8,0,0,0" />
+                  <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,1,0,0">
+                    <TextBlock Text="{Binding Sender}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <ctl:MarkedText Value="{Binding Snippet}" Find="{Binding Query}" Classes="caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
               <DataTemplate DataType="vm:ConversationListItem">
                 <Grid ColumnDefinitions="Auto,*,Auto" Background="Transparent">
                   <Grid.ContextMenu>
@@ -82,11 +92,14 @@
                       <MenuItem Header="{l:T 'Mark as unread'}" Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).ToggleReadStateCommand}" CommandParameter="{Binding}" IsVisible="{Binding !IsUnread}">
                         <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.EmailOutline}" /></MenuItem.Icon>
                       </MenuItem>
-                      <MenuItem Header="{l:T 'Mute notifications'}" Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).ToggleMuteCommand}" CommandParameter="{Binding}" IsVisible="{Binding !IsMuted}">
-                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.BellOffOutline}" /></MenuItem.Icon>
-                      </MenuItem>
-                      <MenuItem Header="{l:T 'Unmute notifications'}" Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).ToggleMuteCommand}" CommandParameter="{Binding}" IsVisible="{Binding IsMuted}">
+                      <MenuItem Header="{l:T 'Notify for all messages'}" Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).NotifyAllCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanNotifyAll}">
                         <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.BellOutline}" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{l:T 'Mentions only'}" Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).MentionsOnlyCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanSetMentionsOnly}">
+                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.At}" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{l:T 'Mute notifications'}" Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).MuteCommand}" CommandParameter="{Binding}" IsVisible="{Binding !IsMuted}">
+                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.BellOffOutline}" /></MenuItem.Icon>
                       </MenuItem>
                       <MenuItem Header="{l:T 'Pin'}" Command="{Binding $parent[UserControl].((vm:ChatsViewModel)DataContext).TogglePinCommand}" CommandParameter="{Binding}" IsVisible="{Binding !IsPinned}">
                         <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.PinOutline}" /></MenuItem.Icon>
@@ -109,6 +122,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="4">
                       <TextBlock Text="{Binding Title}" Classes="chattitle" TextTrimming="CharacterEllipsis" MaxWidth="190" Classes.unread="{Binding HasUnreadActive}" />
                       <PathIcon Classes="tiny" Data="{StaticResource Icon.BellOffOutline}" Foreground="{DynamicResource App.TextTertiary}" IsVisible="{Binding IsMuted}" />
+                      <PathIcon Classes="tiny" Data="{StaticResource Icon.At}" Foreground="{DynamicResource App.TextTertiary}" IsVisible="{Binding IsMentionsOnly}" ToolTip.Tip="{l:T 'Mentions only'}" />
                     </StackPanel>
                     <TextBlock Text="{Binding Preview}" Classes="caption" TextTrimming="CharacterEllipsis" MaxLines="1" Classes.unreadpreview="{Binding HasUnreadActive}" />
                   </StackPanel>

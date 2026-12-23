@@ -11,9 +11,11 @@ public static class PacketBuilder
     public const byte FloodPathSentinel = 0xFF;
     /// <summary>Host-frame cap (<c>MAX_FRAME_SIZE</c> in firmware): no command frame may exceed 176 bytes.</summary>
     public const int MaxFrameSize = 176;
-    /// <summary>RF payload limit for <c>CMD_SEND_CHANNEL_DATA</c>, matching firmware <c>MAX_GROUP_DATA_LENGTH</c> (165).
+    /// <summary>Largest payload sent with <c>CMD_SEND_CHANNEL_DATA</c>: 163 bytes, which every client can read (the firmware takes 165).
     /// The remaining host-frame budget after the header and path can make the real limit smaller.</summary>
-    public const int ChannelDataMaxPayloadBytes = 165;
+    public const int ChannelDataMaxPayloadBytes = 163;
+    /// <summary>Largest channel datagram a radio can deliver (the firmware's own limit).</summary>
+    public const int ChannelDataMaxReceiveBytes = 165;
     /// <summary>Channel name field width on the wire (32 bytes; the firmware keeps a C string, so at most 31 UTF-8 bytes).</summary>
     public const int ChannelNameFieldBytes = 32;
     public const int ChannelMaxNameBytes = ChannelNameFieldBytes - 1;
@@ -282,7 +284,7 @@ public static class PacketBuilder
 
     /// <summary>
     /// [0x3E][channel][path_len][path bytes, omitted for flood][dataType u16][payload].
-    /// The payload must fit both <see cref="ChannelDataMaxPayloadBytes"/> (165) and the remaining
+    /// The payload must fit both <see cref="ChannelDataMaxPayloadBytes"/> (163) and the remaining
     /// <see cref="MaxFrameSize"/> budget after the header and path.
     /// </summary>
     /// <exception cref="MeshCoreException"><see cref="MeshCoreErrorKind.InvalidInput"/> when the payload is too big.</exception>

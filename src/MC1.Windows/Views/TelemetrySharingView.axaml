@@ -1,0 +1,75 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:MC1.Windows.Localization"
+             xmlns:vm="using:MC1.Windows.ViewModels"
+             xmlns:ctl="using:MC1.Windows.Controls"
+             x:Class="MC1.Windows.Views.TelemetrySharingView"
+             x:DataType="vm:TelemetrySharingViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="20,12,20,20" Spacing="6">
+      <TextBlock Classes="section" Text="{l:T 'WHO CAN REQUEST'}" />
+      <Border Classes="group">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,150" Classes="setting">
+            <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+              <TextBlock Text="{l:T 'Battery'}" />
+              <TextBlock Classes="hint" Text="{Binding BatteryNote}" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Audiences}" SelectedIndex="{Binding Battery}" IsEnabled="{Binding IsConnected}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+          </Grid>
+          <Grid ColumnDefinitions="*,150" Classes="setting">
+            <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+              <TextBlock Text="{l:T 'Location'}" />
+              <TextBlock Classes="hint" Text="{Binding LocationNote}" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Audiences}" SelectedIndex="{Binding Location}" IsEnabled="{Binding CanShareMore}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+          </Grid>
+          <Grid ColumnDefinitions="*,150" Classes="setting">
+            <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+              <TextBlock Text="{l:T 'Sensors'}" />
+              <TextBlock Classes="hint" Text="{Binding SensorsNote}" IsVisible="{Binding SensorsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Audiences}" SelectedIndex="{Binding Sensors}" IsEnabled="{Binding CanShareMore}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+          </Grid>
+          <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+
+      <StackPanel IsVisible="{Binding ShowContacts}" Spacing="6">
+        <TextBlock Classes="section" Text="{l:T 'CONTACTS'}" />
+        <TextBlock Classes="hint" Margin="4,0" Text="{l:T 'Choose which contacts can request what is set to Contacts above. Repeaters, rooms and sensor nodes are managed separately.'}" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBox Watermark="{l:T 'Search contacts'}" Text="{Binding Search}" />
+          <CheckBox Grid.Column="1" Content="{l:T 'Favorites only'}" IsChecked="{Binding FavoritesOnly}" Margin="12,0,0,0" />
+        </Grid>
+        <TextBlock Classes="hint" Text="{Binding EmptyText}" Margin="4,8" IsVisible="{Binding EmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ItemsControl ItemsSource="{Binding Contacts}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ContactSharingViewModel">
+              <Border Classes="group" Padding="12,8" Margin="0,0,0,6">
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
+                  <ctl:Avatar Size="28" Emoji="{Binding Emoji}" IconKey="{Binding IconKey}" Color="{Binding Color}" />
+                  <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Summary}" Classes="caption" />
+                  </StackPanel>
+                  <ItemsControl Grid.Row="1" Grid.ColumnSpan="2" ItemsSource="{Binding Items}" Margin="0,4,0,0">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:TelemetryShareItem">
+                        <CheckBox IsChecked="{Binding IsShared}" IsEnabled="{Binding CanChange}" Content="{Binding Name}" ToolTip.Tip="{Binding State}" Margin="0,0,20,0" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="error" FontSize="12" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -77,6 +77,7 @@ public static class Formatters
 
     public static bool Use24h => AppHost.Core?.Settings.Current.UseTwentyFourHourTime ?? false;
 
+    public static string ClockSeconds(DateTimeOffset d) => d.LocalDateTime.ToString(Use24h ? "HH:mm:ss" : "h:mm:ss tt", CultureInfo.CurrentCulture);
     public static string Clock(DateTimeOffset d) => d.LocalDateTime.ToString(Use24h ? "HH:mm" : "h:mm tt", CultureInfo.CurrentCulture);
 
     /// <summary>"Sep 30" / "Sep 30, 2025" in the app's language (names from <see cref="L.DateCulture"/>).</summary>

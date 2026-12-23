@@ -394,7 +394,8 @@ public static class Parsers
             var fwPerm = d[11];
             byte perm = isAdmin ? (byte)0x02 : fwPerm == 0x02 ? (byte)0x01 : (byte)0x00;
             var epoch = d.ReadUInt32LE(7);
-            return new MeshEvent.LoginSuccess(new LoginInfo(perm, isAdmin, prefix, epoch == 0 ? null : Bytes.FromEpoch(epoch)));
+            return new MeshEvent.LoginSuccess(new LoginInfo(perm, isAdmin, prefix, epoch == 0 ? null : Bytes.FromEpoch(epoch),
+                d.Length > 12 ? d[12] : null));
         }
         return d[0] switch
         {

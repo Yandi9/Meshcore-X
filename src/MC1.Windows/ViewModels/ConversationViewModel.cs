@@ -113,6 +113,8 @@ public sealed partial class ConversationViewModel : ViewModelBase
 
     public void Deactivate()
     {
+        TunePlayer.Instance.Stop();
+        _searchRun?.Cancel();
         SaveDraft();
         // A later debounced save from this (closed) chat must not overwrite what a newer view of it saves.
         _retired = true;
@@ -268,7 +270,9 @@ public sealed partial class ConversationViewModel : ViewModelBase
 
     public void LoadMessages()
     {
-        var unread = Core.Messages.UnreadCount(Key);
+        // While an older part of the chat is shown, what's new isn't seen (and stays unread).
+        var unread = _anchorId is null ? Core.Messages.UnreadCount(Key) : 0;
+        if (_anchorId is not null && Core.RadioId is { } radio) _limit = Core.Db.CountMessagesFrom(radio, Key, _anchorId) + _before;
         // Make sure every unread message is loaded so the "New messages" line can sit above the first of them.
         if (unread > 0) _limit = Math.Min(Math.Max(_limit, unread + 30), 5000);
         var items = new List<MessageItemViewModel>();
@@ -277,17 +281,17 @@ public sealed partial class ConversationViewModel : ViewModelBase
             case ConversationKind.Direct:
                 var dms = Core.Db.GetDirectMessages(Contact!.Id, _limit);
                 CanLoadOlder = dms.Count >= _limit;
-                items.AddRange(dms.Select(m => MessageItemViewModel.From(m, this)));
+                items.AddRange(Part(dms, m => m.Id).Select(m => MessageItemViewModel.From(m, this)));
                 break;
             case ConversationKind.Channel when Core.RadioId is { } rid:
                 var cms = Core.Db.GetChannelMessages(rid, Channel!.Idx, _limit);
                 CanLoadOlder = cms.Count >= _limit;
-                items.AddRange(cms.Select(m => MessageItemViewModel.From(m, this)));
+                items.AddRange(Part(cms, m => m.Id).Select(m => MessageItemViewModel.From(m, this)));
                 break;
             case ConversationKind.Room:
                 var rms = Core.Db.GetRoomMessages(Room!.Id, _limit);
                 CanLoadOlder = rms.Count >= _limit;
-                items.AddRange(rms.Select(m => MessageItemViewModel.From(m, this)));
+                items.AddRange(Part(rms, m => m.Id).Select(m => MessageItemViewModel.From(m, this)));
                 break;
         }
         // Day separators and sender grouping.
@@ -392,7 +396,8 @@ public sealed partial class ConversationViewModel : ViewModelBase
     [RelayCommand]
     private void LoadOlder()
     {
-        _limit += PageSize;
+        if (_anchorId is not null) _before += PageSize;
+        else _limit += PageSize;
         Messages.Clear();
         LoadMessages();
     }
@@ -409,10 +414,12 @@ public sealed partial class ConversationViewModel : ViewModelBase
 
     private void UpdateCounter()
     {
-        var bytes = (Draft ?? "").Utf8Length() + (ReplyingTo is { } r ? MentionUtilities.BuildReplyText(r.SenderDisplay, r.Text).Utf8Length() : 0);
+        UpdateRich();
+        var bytes = (Draft ?? "").Utf8Length() + (ReplyingTo is { } r ? MentionUtilities.BuildReplyText(r.SenderDisplay, r.Quotable).Utf8Length() : 0);
         var max = MaxBytes;
-        OverLimit = bytes > max;
-        ByteCounter = bytes > max * 0.7 ? $"{bytes}/{max}" : "";
+        // A picture or tune has its own size line.
+        OverLimit = !IsRich && bytes > max;
+        ByteCounter = !IsRich && bytes > max * 0.7 ? $"{bytes}/{max}" : "";
     }
 
     private void UpdateMentions()
@@ -443,8 +450,15 @@ public sealed partial class ConversationViewModel : ViewModelBase
     {
         var text = (Draft ?? "").Trim();
         if (text.Length == 0 || !CanPost) return;
-        if (ReplyingTo is { } r) text = MentionUtilities.BuildReplyText(r.SenderDisplay, r.Text) + text;
-        if (text.Utf8Length() > MaxBytes)
+        if (Rich is { } rich)
+        {
+            // A picture or tune fills the message: there is no room for the quote of a reply.
+            if (!rich.IsSendable) { await AppHost.Dialogs.ShowError(L.T("Can't send this"), RichProblem); return; }
+            if (Kind != ConversationKind.Channel && rich.Tune is { } tune) text = tune.CanonicalText;
+            RichTune?.StopIfPlaying();
+        }
+        else if (ReplyingTo is { } r) text = MentionUtilities.BuildReplyText(r.SenderDisplay, r.Quotable) + text;
+        if (Rich is null && text.Utf8Length() > MaxBytes)
         {
             await AppHost.Dialogs.ShowError(L.T("Message too long"), L.F("Messages can be at most {0} bytes here. Emoji and accented letters use more than one byte.", MaxBytes));
             return;
@@ -456,19 +470,11 @@ public sealed partial class ConversationViewModel : ViewModelBase
         }
         await Guard(async () =>
         {
-            switch (Kind)
-            {
-                case ConversationKind.Direct: Core.Messages.QueueDirectMessage(Contact!, text, ReplyingTo?.Id); break;
-                case ConversationKind.Channel: Core.Messages.QueueChannelMessage(Channel!.Idx, text); break;
-                case ConversationKind.Room: Core.Rooms.Post(Room!, text); break;
-            }
+            var replyTo = Rich is null ? ReplyingTo?.Id : null;
+            Post(text, replyTo);
             Draft = "";
             ReplyingTo = null;
             SaveDraft();
-            ClearDivider();
-            ReleaseUnreadHold();
-            // It's saved already: show it right away rather than after the change notification's short delay.
-            LoadMessages();
             await Task.CompletedTask;
         }, L.T("Send"));
     }
@@ -534,9 +540,10 @@ public sealed partial class ConversationViewModel : ViewModelBase
     [RelayCommand]
     private async Task React(ReactionRequest req)
     {
-        if (req.Message.Record is not { } rec) return;
         if (!Core.IsConnected) { await AppHost.Dialogs.ShowError(L.T("Not connected"), L.T("Connect to your radio to react.")); return; }
-        await Guard(() => Core.Messages.SendReactionAsync(rec, req.Emoji), L.T("Reaction"));
+        if (req.Message.Record is { } rec) await Guard(() => Core.Messages.SendReactionAsync(rec, req.Emoji), L.T("Reaction"));
+        else if (req.Message.RoomRecord is { } post) await Guard(() => Core.Rooms.SendReactionAsync(Room!, post, req.Emoji), L.T("Reaction"));
+        else return;
         QuickEmoji.Clear();
         foreach (var e in Core.Settings.Current.RecentEmoji.Take(6)) QuickEmoji.Add(e);
     }

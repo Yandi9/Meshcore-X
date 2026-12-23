@@ -74,7 +74,8 @@ public sealed partial class RadioViewModel : ViewModelBase
     public IReadOnlyList<int> SpreadingFactors { get; } = [5, 6, 7, 8, 9, 10, 11, 12];
     public IReadOnlyList<int> CodingRates { get; } = [5, 6, 7, 8];
     public IReadOnlyList<string> HashModes { get; } = [L.T("1 byte (up to 63 hops)"), L.T("2 bytes (up to 32 hops)"), L.T("3 bytes (up to 21 hops)")];
-    public IReadOnlyList<string> TelemetryModes { get; } = [L.T("Off"), L.T("Trusted contacts only"), L.T("Everyone")];
+    /// <summary>Who may request which telemetry ("Everyone: Battery · Contacts: Location").</summary>
+    [ObservableProperty] private string _telemetrySummary = "";
     public ObservableCollection<CustomVarRow> CustomVars { get; } = new();
     public ObservableCollection<KnownRadioRow> KnownRadios { get; } = new();
     /// <summary>Firmware 1.18 sections: Bluetooth/WiFi links, radio WiFi, remote CLI grants, power off.</summary>
@@ -131,9 +132,6 @@ public sealed partial class RadioViewModel : ViewModelBase
     [ObservableProperty] private bool _autoAddSensors;
     [ObservableProperty] private bool _overwriteOldest;
     [ObservableProperty] private int _autoAddMaxHops;
-    [ObservableProperty] private int _telemetryBase;
-    [ObservableProperty] private int _telemetryLocation;
-    [ObservableProperty] private int _telemetryEnvironment;
     [ObservableProperty] private bool _multiAcks;
 
     // battery
@@ -211,9 +209,7 @@ public sealed partial class RadioViewModel : ViewModelBase
             AutoAddEnabled = !s.ManualAddContacts;
             SupportsAutoAddConfig = RadioFeatures.SupportsAutoAddConfig(caps);
             SupportsAutoAddMaxHops = RadioFeatures.SupportsAutoAddMaxHops(caps);
-            TelemetryBase = Math.Min(2, (int)s.TelemetryModeBase);
-            TelemetryLocation = Math.Min(2, (int)s.TelemetryModeLocation);
-            TelemetryEnvironment = Math.Min(2, (int)s.TelemetryModeEnvironment);
+            TelemetrySummary = TelemetrySharing.Describe(TelemetryModes.From(s));
             MultiAcks = s.MultiAcks > 0;
             SupportsPathHashMode = caps?.SupportsPathHashMode ?? false;
             PathHashMode = Math.Min(2, (int)(caps?.PathHashMode ?? 0));
@@ -517,12 +513,11 @@ public sealed partial class RadioViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task ApplyTelemetry() => await Run(() => Core.Device.SetOtherParamsAsync(c =>
+    private async Task OpenSharingPermissions()
     {
-        c.TelemetryModeBase = (byte)TelemetryBase;
-        c.TelemetryModeLocation = (byte)TelemetryLocation;
-        c.TelemetryModeEnvironment = (byte)TelemetryEnvironment;
-    }), L.T("Telemetry"), L.T("Telemetry sharing updated."));
+        await AppHost.Dialogs.ShowDialog(new TelemetrySharingViewModel(), L.T("Sharing permissions"), 640, 760);
+        if (Core.SelfInfo is { } s) TelemetrySummary = TelemetrySharing.Describe(TelemetryModes.From(s));
+    }
 
     partial void OnMultiAcksChanged(bool value)
     {

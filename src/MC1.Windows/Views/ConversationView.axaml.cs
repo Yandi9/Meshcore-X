@@ -29,8 +29,15 @@ public partial class ConversationView : UserControl
                 return;
             }
             _stickToBottom = distance < 80;
-            JumpButton.IsVisible = distance > 400;
+            JumpButton.IsVisible = distance > 400 || _vm?.IsHistory == true;
         };
+        SearchBox.AddHandler(KeyDownEvent, SearchBox_OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.F || e.KeyModifiers != KeyModifiers.Control || _vm is null) return;
+            _vm.OpenSearch();
+            e.Handled = true;
+        });
         Scroller.SizeChanged += (_, _) => { if (_stickToBottom) ScrollToEnd(); };
     }
 
@@ -42,6 +49,8 @@ public partial class ConversationView : UserControl
             _vm.MessagesAppended -= OnMessagesAppended;
             _vm.FocusComposerRequested -= FocusComposer;
             _vm.DividerPlaced -= ScrollToDivider;
+            _vm.MessageFound -= ScrollToMessage;
+            _vm.FocusSearchRequested -= FocusSearch;
             _vm.PropertyChanged -= OnVmPropertyChanged;
         }
         _vm = DataContext as ConversationViewModel;
@@ -51,6 +60,8 @@ public partial class ConversationView : UserControl
         _vm.MessagesAppended += OnMessagesAppended;
         _vm.FocusComposerRequested += FocusComposer;
         _vm.DividerPlaced += ScrollToDivider;
+        _vm.MessageFound += ScrollToMessage;
+        _vm.FocusSearchRequested += FocusSearch;
         _stickToBottom = true;
         if (_vm.HasNewDivider) ScrollToDivider();
         else ScrollToEnd();
@@ -86,6 +97,42 @@ public partial class ConversationView : UserControl
         }
         Dispatcher.UIThread.Post(Go, DispatcherPriority.Background);
         Dispatcher.UIThread.Post(Go, DispatcherPriority.ContextIdle);
+    }
+
+    /// <summary>Puts a found message in the middle of the view.</summary>
+    private void ScrollToMessage(string id)
+    {
+        _stickToBottom = false;
+        void Go()
+        {
+            if (_vm is null) return;
+            for (var i = 0; i < _vm.Messages.Count; i++)
+            {
+                if (_vm.Messages[i].Id != id) continue;
+                if (MessageList.ContainerFromIndex(i) is not Control container || Scroller.Content is not Visual content || container.TranslatePoint(default, content) is not { } p) return;
+                var max = Math.Max(0, Scroller.Extent.Height - Scroller.Viewport.Height);
+                Scroller.Offset = new Vector(Scroller.Offset.X, Math.Clamp(p.Y - Math.Max(40, (Scroller.Viewport.Height - container.Bounds.Height) / 2), 0, max));
+                return;
+            }
+        }
+        Dispatcher.UIThread.Post(Go, DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(Go, DispatcherPriority.ContextIdle);
+    }
+
+    private void FocusSearch() => Dispatcher.UIThread.Post(() => { SearchBox.Focus(); SearchBox.SelectAll(); }, DispatcherPriority.Background);
+
+    private void SearchBox_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_vm is null) return;
+        switch (e.Key)
+        {
+            case Key.Escape: _vm.CloseSearch(); break;
+            case Key.Enter when e.KeyModifiers.HasFlag(KeyModifiers.Shift): _vm.NewerMatchCommand.Execute(null); break;
+            case Key.Enter or Key.Up: _vm.OlderMatchCommand.Execute(null); break;
+            case Key.Down: _vm.NewerMatchCommand.Execute(null); break;
+            default: return;
+        }
+        e.Handled = true;
     }
 
     private Avalonia.Styling.Styles? _appearanceStyles;
@@ -219,6 +266,7 @@ public partial class ConversationView : UserControl
 
     private void JumpButton_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        if (_vm?.IsHistory == true) _vm.JumpToLatest();
         _stickToBottom = true;
         ScrollToEnd();
         JumpButton.IsVisible = false;
@@ -231,23 +279,31 @@ public partial class ConversationView : UserControl
         return null;
     }
 
-    private void ReactEmoji_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => React(sender as Button);
+    // MARK: What can be done with a message (right-click, press and hold, or the buttons beside it)
 
-    private void EmojiButton_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => React(sender as Button);
-
-    private void React(Button? button)
+    private void Message_OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (button?.Content is not string emoji) return;
-        var message = FindContext<MessageItemViewModel>(button);
-        message?.ReactCommand.Execute(emoji);
-        CloseFlyouts(button);
+        if (sender is not Control { DataContext: MessageItemViewModel m } row) return;
+        ShowActions(row, m, emojiOnly: false, atPointer: e.TryGetPosition(row, out _));
+        e.Handled = true;
     }
 
-    private static void CloseFlyouts(Control start)
+    private void ReactButton_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        foreach (var popup in start.GetLogicalAncestors().OfType<Avalonia.Controls.Primitives.Popup>()) popup.Close();
-        for (var e = start as StyledElement; e is not null; e = e.Parent)
-            if (e is Button { Flyout: { } f }) f.Hide();
+        if (sender is Control { DataContext: MessageItemViewModel m } c) ShowActions(c, m, emojiOnly: true, atPointer: false);
+    }
+
+    private void MoreButton_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: MessageItemViewModel m } c) ShowActions(c, m, emojiOnly: false, atPointer: false);
+    }
+
+    private static void ShowActions(Control at, MessageItemViewModel message, bool emojiOnly, bool atPointer)
+    {
+        var vm = new MessageActionsViewModel(message, emojiOnly);
+        var flyout = new Flyout { Content = new MessageActionsView { DataContext = vm }, Placement = atPointer ? PlacementMode.Pointer : PlacementMode.Bottom };
+        vm.Close = flyout.Hide;
+        flyout.ShowAt(at, atPointer);
     }
 
     // "+" menu: emoji or a picture via MeshPic. Whatever is chosen goes in where the cursor was.
@@ -258,6 +314,7 @@ public partial class ConversationView : UserControl
         PlusMenu.IsVisible = true;
         EmojiPanel.IsVisible = false;
         ContactPanel.IsVisible = false;
+        QuickPanel.IsVisible = false;
         PlusStatus.IsVisible = false;
         ShareMyInfoOption.IsEnabled = MyShareToken() is not null;
         var len = Composer.Text?.Length ?? 0;
@@ -277,6 +334,64 @@ public partial class ConversationView : UserControl
         PlusMenu.IsVisible = true;
         EmojiPanel.IsVisible = false;
         ContactPanel.IsVisible = false;
+        QuickPanel.IsVisible = false;
+    }
+
+    // Quick messages: ready-made texts, with the time, battery, place… filled in.
+
+    private List<QuickMessageItem> _quick = [];
+
+    private async void ShowQuickMessages_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        PlusMenu.IsVisible = false;
+        QuickPanel.IsVisible = true;
+        QuickSearch.Text = "";
+        FillQuickMessages();
+        // The place takes a moment; the list is there meanwhile.
+        if (await QuickReplyContexts.UpdateLocationAsync(AppHost.Core.Settings.Current.QuickReplies.Items.Where(i => i.IsMessage)) && QuickPanel.IsVisible) FillQuickMessages();
+    }
+
+    private void FillQuickMessages()
+    {
+        if (_vm is null) return;
+        var settings = AppHost.Core.Settings.Current.QuickReplies;
+        var context = QuickReplyContexts.General(_vm);
+        _quick = settings.Items.Where(i => i.IsMessage).Select(i =>
+            MC1.Core.Utilities.QuickReplyText.Resolve(i.Text, context, settings, out var missing) is { } text
+                ? new QuickMessageItem(text, null)
+                : new QuickMessageItem(i.Text, MC1.Core.Utilities.QuickReplyText.Unavailable(missing, AppHost.Core.IsConnected))).ToList();
+        FilterQuickMessages();
+    }
+
+    private void QuickSearch_OnTextChanged(object? sender, TextChangedEventArgs e) => FilterQuickMessages();
+
+    private void FilterQuickMessages()
+    {
+        var q = QuickSearch.Text?.Trim() ?? "";
+        var list = _quick.Where(i => q.Length == 0 || i.Text.Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        QuickList.ItemsSource = list;
+        QuickSearch.IsVisible = _quick.Count > 6;
+        QuickEmpty.IsVisible = list.Count == 0;
+        QuickEmpty.Text = _quick.Count == 0 ? L.T("No quick messages yet. Make some for check-ins, test pings and status updates.") : L.T("No matches");
+    }
+
+    private void QuickMessage_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: QuickMessageItem item }) return;
+        PlusButton.Flyout?.Hide();
+        _vm?.InsertQuick(item.Text);
+    }
+
+    private void ManageQuick_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        PlusButton.Flyout?.Hide();
+        _vm?.ManageQuickRepliesCommand.Execute(null);
+    }
+
+    private void DrawPicture_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        PlusButton.Flyout?.Hide();
+        _vm?.DrawPictureCommand.Execute(null);
     }
 
     // Share options, like the iPhone app's "+" menu: location, a contact, or your own contact card.
@@ -402,15 +517,5 @@ public partial class ConversationView : UserControl
     private void MapPreview_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is Control { DataContext: MessageItemViewModel { MapUri: { } uri } m }) m.Conversation.ShowOnMapCommand.Execute(uri);
-    }
-
-    private void MessageMenu_OnOpened(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (sender is not ContextMenu { DataContext: MessageItemViewModel m } menu) return;
-        var react = menu.Items.OfType<MenuItem>().FirstOrDefault(i => (i.Tag as string) == "react");
-        if (react is null) return;
-        react.Items.Clear();
-        foreach (var emoji in m.Conversation.QuickEmoji)
-            react.Items.Add(new MenuItem { Header = emoji, Command = m.ReactCommand, CommandParameter = emoji, FontSize = 16 });
     }
 }

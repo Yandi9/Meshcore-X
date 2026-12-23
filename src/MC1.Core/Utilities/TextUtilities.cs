@@ -17,6 +17,9 @@ public static partial class MentionUtilities
 
     public static string CreateMention(string name) => $"@[{name}]";
 
+    /// <summary>"@Name" instead of the wire format "@[Name]".</summary>
+    public static string ReadableText(string text) => text.Contains("@[", StringComparison.Ordinal) ? MentionRegex().Replace(text, "@$1") : text;
+
     public static string AppendMention(string name, string draft)
     {
         var mention = CreateMention(name);
@@ -160,6 +163,9 @@ public static partial class ContactShareUtilities
     public static string FormatShare(byte[] publicKey, ContactType type, string name) =>
         $"<{Convert.ToHexString(publicKey)}:{(byte)type}:{name.Replace(">", "")}>";
 
+    /// <summary>The text with shared contacts written as their names.</summary>
+    public static string ReadableText(string text) => text.Contains('<') ? TokenRegex().Replace(text, m => Parse(m.Value)?.Name ?? m.Value) : text;
+
     public sealed record SharedContact(string Name, byte[] PublicKey, ContactType Type);
 
     /// <summary>Where the share tokens are in a text.</summary>
@@ -302,8 +308,36 @@ public static partial class LinkDetector
     [GeneratedRegex(@"meshcore://[^\s<>""]+", RegexOptions.IgnoreCase)]
     private static partial Regex MeshCoreRegex();
 
-    [GeneratedRegex(@"(?<![\d.])(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})(?![\d.])")]
+    /// <summary>"40.69, -74.04".</summary>
+    [GeneratedRegex(@"(?<![\w.])(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)(?!\.\d)(?!\w)(?![ \t]*°)")]
     private static partial Regex CoordinateRegex();
+
+    /// <summary>"40.69° N, 74.04° W", as Apple Maps copies it.</summary>
+    [GeneratedRegex(@"(?<![\w.+-])(\d{1,3}(?:\.\d+)?)°[ \t]*([NSns])\s*,\s*(\d{1,3}(?:\.\d+)?)°[ \t]*([EWew])(?!\w)")]
+    private static partial Regex CompassCoordinateRegex();
+
+    [GeneratedRegex(@"\G\s*,\s*-?\d")]
+    private static partial Regex NextNumberRegex();
+
+    /// <summary>The places written in a text as coordinates.</summary>
+    public static IReadOnlyList<(int Index, int Length, double Latitude, double Longitude)> FindCoordinates(string text)
+    {
+        if (!text.Contains(',')) return [];
+        var found = new List<(int, int, double, double)>();
+        void Add(Match m, string lat, string lon, int latSign = 1, int lonSign = 1)
+        {
+            if (double.TryParse(lat, NumberStyles.Float, CultureInfo.InvariantCulture, out var la) && double.TryParse(lon, NumberStyles.Float, CultureInfo.InvariantCulture, out var lo)
+                && la is >= -90 and <= 90 && lo is >= -180 and <= 180)
+                found.Add((m.Index, m.Length, la == 0 ? 0 : la * latSign, lo == 0 ? 0 : lo * lonSign));
+        }
+        foreach (Match m in CoordinateRegex().Matches(text))
+            // A third number after it makes it a list, not a place.
+            if (!NextNumberRegex().IsMatch(text, m.Index + m.Length)) Add(m, m.Groups[1].Value, m.Groups[2].Value);
+        if (text.Contains('°'))
+            foreach (Match m in CompassCoordinateRegex().Matches(text))
+                Add(m, m.Groups[1].Value, m.Groups[3].Value, m.Groups[2].Value is "S" or "s" ? -1 : 1, m.Groups[4].Value is "W" or "w" ? -1 : 1);
+        return found.OrderBy(f => f.Item1).ToList();
+    }
 
     public sealed record Token(string Text, TokenKind Kind, string? Target = null);
     public enum TokenKind { Text, Url, MeshCoreLink, Mention, Hashtag, Coordinate, Contact }
@@ -327,13 +361,7 @@ public static partial class LinkDetector
         }
         foreach (Match m in Regex.Matches(text, @"@\[([^\]]+)\]")) Add(m.Index, m.Length, TokenKind.Mention, m.Groups[1].Value);
         foreach (var h in HashtagUtilities.ExtractHashtags(text)) Add(h.Index, h.Length, TokenKind.Hashtag, h.Name);
-        foreach (Match m in CoordinateRegex().Matches(text))
-        {
-            if (double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lat) &&
-                double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var lon) &&
-                lat is >= -90 and <= 90 && lon is >= -180 and <= 180)
-                Add(m.Index, m.Length, TokenKind.Coordinate, MeshCoreUrl.MapUri(lat, lon));
-        }
+        foreach (var c in FindCoordinates(text)) Add(c.Index, c.Length, TokenKind.Coordinate, MeshCoreUrl.MapUri(c.Latitude, c.Longitude));
         spans.Sort((a, b) => a.Start.CompareTo(b.Start));
         var result = new List<Token>();
         var pos = 0;

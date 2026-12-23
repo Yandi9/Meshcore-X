@@ -60,6 +60,7 @@ public sealed partial class MeshApp : IAsyncDisposable
         Backup = new BackupService(this);
         PendingConfig = new PendingConfigService(this);
         TextRules = new TextRulesService(this);
+        Watchlist = new WatchlistService(this);
         DataChanged += RevokeRemoteCliWhenBlocked;
         Log.Info("App", $"MeshCore for Windows started. Data folder: {AppPaths.Root}");
     }
@@ -84,6 +85,8 @@ public sealed partial class MeshApp : IAsyncDisposable
     public PendingConfigService PendingConfig { get; }
     /// <summary>Blocks &amp; filters: word or phrase rules that hide incoming messages.</summary>
     public TextRulesService TextRules { get; }
+    /// <summary>Battery and firmware of the nodes the user keeps an eye on.</summary>
+    public WatchlistService Watchlist { get; }
 
     /// <summary>Factory for Bluetooth transports (provided by the Windows layer).</summary>
     public Func<ConnectionTarget, IMeshTransport>? BluetoothTransportFactory { get; set; }
@@ -291,18 +294,24 @@ public sealed partial class MeshApp : IAsyncDisposable
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(2));
     }
 
+    /// <summary>Radio id → the battery levels it was warned about (<see cref="LowBatteryAlerts"/>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, HashSet<int>> _batteryWarnings = new();
+
     public async Task RefreshBatteryAsync()
     {
         try
         {
             var s = Session;
             if (s is null || !s.IsRunning) return;
-            var previous = Battery;
             Battery = await s.GetBatteryAsync().ConfigureAwait(false);
             Notify(DataKind.Radio);
             try { StatusChanged?.Invoke(); } catch { /* ignore */ }
             var pct = BatteryPercent;
-            if (Settings.Current.NotifyLowBattery && pct is <= 15 && (previous is null || Utilities.OcvPresets.Percent(previous.Level, OcvCurve) > 15))
+            if (pct is not { } percent || RadioId is not { } radioId) return;
+            var warned = _batteryWarnings.GetOrAdd(radioId, _ => []);
+            // Levels passed while warnings are off count as warned: switching them on doesn't bring old news.
+            var due = LowBatteryAlerts.IsDue(percent, Settings.Current.LowBatteryThreshold, warned);
+            if (due && Settings.Current is { NotifyLowBattery: true, NotificationsEnabled: true })
                 Notifier.ShowInfo(L.T("Radio battery low"), L.F("{0} is at {1}%.", SelfName, pct));
         }
         catch (Exception ex) { Log.Debug("Battery", ex.Message); }

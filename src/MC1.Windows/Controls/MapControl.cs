@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using MC1.Core.Maps;
+using MC1.Core.Utilities;
 using MC1.Windows.Services;
 
 namespace MC1.Windows.Controls;
@@ -71,6 +72,17 @@ public sealed class MapControl : Control
     public static readonly StyledProperty<GeoBounds?> HighlightAreaProperty =
         AvaloniaProperty.Register<MapControl, GeoBounds?>(nameof(HighlightArea));
 
+    /// <summary>Small dots instead of round symbols, for maps where something else matters more.</summary>
+    public static readonly StyledProperty<bool> CompactMarkersProperty =
+        AvaloniaProperty.Register<MapControl, bool>(nameof(CompactMarkers));
+
+    public bool CompactMarkers { get => GetValue(CompactMarkersProperty); set => SetValue(CompactMarkersProperty, value); }
+
+    /// <summary>Draws Maidenhead grid squares over the map.</summary>
+    public static readonly StyledProperty<bool> ShowGridProperty =
+        AvaloniaProperty.Register<MapControl, bool>(nameof(ShowGrid));
+
+    public bool ShowGrid { get => GetValue(ShowGridProperty); set => SetValue(ShowGridProperty, value); }
     public double CenterLatitude { get => GetValue(CenterLatitudeProperty); set => SetValue(CenterLatitudeProperty, value); }
     public double CenterLongitude { get => GetValue(CenterLongitudeProperty); set => SetValue(CenterLongitudeProperty, value); }
     public double Zoom { get => GetValue(ZoomProperty); set => SetValue(ZoomProperty, value); }
@@ -103,7 +115,7 @@ public sealed class MapControl : Control
     static MapControl()
     {
         AffectsRender<MapControl>(CenterLatitudeProperty, CenterLongitudeProperty, ZoomProperty, LayerIdProperty, SelectedMarkerProperty, ShowLabelsProperty, MarkersProperty, LinesProperty,
-            ShowSelectionProperty, SelectionInsetProperty, HighlightAreaProperty);
+            ShowSelectionProperty, SelectionInsetProperty, HighlightAreaProperty, ShowGridProperty, CompactMarkersProperty);
         ClipToBoundsProperty.OverrideDefaultValue<MapControl>(true);
         FocusableProperty.OverrideDefaultValue<MapControl>(true);
     }
@@ -130,6 +142,7 @@ public sealed class MapControl : Control
         base.OnPropertyChanged(change);
         if (change.Property == MarkersProperty) Rewire(ref _markersIncc, change.NewValue);
         else if (change.Property == LinesProperty) Rewire(ref _linesIncc, change.NewValue);
+        else if (change.Property == CenterLatitudeProperty || change.Property == CenterLongitudeProperty || change.Property == ZoomProperty || change.Property == BoundsProperty) ViewChanged?.Invoke();
     }
 
     private void Rewire(ref INotifyCollectionChanged? field, object? value)
@@ -263,11 +276,67 @@ public sealed class MapControl : Control
             }
         }
 
+        if (ShowGrid) DrawGrid(ctx, layer.IsDark || layer.Id == "Satellite");
         DrawLines(ctx);
         DrawHighlightArea(ctx);
         DrawMarkers(ctx, dark);
         if (ShowSelection) DrawSelection(ctx, w, h);
         if (ShowAttribution) DrawOverlayText(ctx, layer, w, h, dark);
+    }
+
+    /// <summary>Raised after the view moved, zoomed or was resized (for what is drawn over the map).</summary>
+    public event Action? ViewChanged;
+
+    private const int MaxGridCells = 400;
+
+    /// <summary>The finest grid that doesn't crowd the view, with the squares' names where they fit.</summary>
+    private void DrawGrid(DrawingContext ctx, bool dark)
+    {
+        var (north, south, west, east) = VisibleBounds();
+        (north, south) = (Math.Min(north, MapMath.MaxLatitude), Math.Max(south, -MapMath.MaxLatitude));
+        if (north <= south || east <= west) return;
+        var precision = GridPrecision.Field;
+        foreach (var p in new[] { GridPrecision.Subsquare, GridPrecision.Square })
+        {
+            var (dlat, dlon) = MaidenheadLocator.CellSize(p);
+            if (Math.Ceiling((north - south) / dlat + 1) * Math.Ceiling((east - west) / dlon + 1) <= MaxGridCells) { precision = p; break; }
+        }
+        var (stepLat, stepLon) = MaidenheadLocator.CellSize(precision);
+        var casing = new Pen(new SolidColorBrush(dark ? Color.Parse("#0F0F0F") : Colors.White, dark ? 0.75 : 0.8), 3);
+        var stroke = new Pen(new SolidColorBrush(dark ? Colors.White : Colors.Black, dark ? 0.4 : 0.55), 1);
+        int x0 = (int)Math.Floor((west + 180) / stepLon + 1e-8), x1 = (int)Math.Ceiling((east + 180) / stepLon - 1e-8);
+        int y0 = (int)Math.Floor((south + 90) / stepLat + 1e-8), y1 = (int)Math.Ceiling((north + 90) / stepLat - 1e-8);
+        var lines = new List<(Point A, Point B)>();
+        for (var x = x0; x <= x1; x++) { var at = Math.Round(ToScreen(0, x * stepLon - 180).X) + 0.5; lines.Add((new(at, 0), new(at, Bounds.Height))); }
+        for (var y = y0; y <= y1; y++)
+            if (Math.Abs(y * stepLat - 90) < MapMath.MaxLatitude) { var at = Math.Round(ToScreen(y * stepLat - 90, CenterLongitude).Y) + 0.5; lines.Add((new(0, at), new(Bounds.Width, at))); }
+        foreach (var (a, b) in lines) ctx.DrawLine(casing, a, b);
+        foreach (var (a, b) in lines) ctx.DrawLine(stroke, a, b);
+
+        // Names: every one that has room, otherwise every second, third…
+        var cellWidth = ToScreen(0, stepLon).X - ToScreen(0, 0).X;
+        var centerLat = Math.Clamp(CenterLatitude, -80, 80);
+        var cellHeight = ToScreen(centerLat - stepLat / 2, 0).Y - ToScreen(centerLat + stepLat / 2, 0).Y;
+        var slot = precision switch { GridPrecision.Subsquare => 48.0, GridPrecision.Square => 32, _ => 20 };
+        int Every(double cell, double room) => Math.Max(1, (int)Math.Ceiling(room / Math.Max(1e-6, cell)));
+        var (sx, sy) = (Every(cellWidth, slot + 4), Every(cellHeight, 18));
+        var ink = new SolidColorBrush(dark ? Color.Parse("#EBEBEB") : Colors.Black);
+        var halo = new SolidColorBrush(dark ? Color.Parse("#0F0F0F") : Colors.White, 0.72);
+        for (var x = x0; x < x1; x++)
+        {
+            if (((x % sx) + sx) % sx != 0) continue;
+            for (var y = y0; y < y1; y++)
+            {
+                if (((y % sy) + sy) % sy != 0) continue;
+                var (lat, lon) = ((y + 0.5) * stepLat - 90, (x + 0.5) * stepLon - 180);
+                if (MaidenheadLocator.Encode(lat, NormalizeLon(lon), precision) is not { } name) continue;
+                var ft = new FormattedText(name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, LabelFace, 12, ink);
+                var c = ToScreen(lat, lon);
+                var r = new Rect(c.X - ft.Width / 2 - 3, c.Y - ft.Height / 2, ft.Width + 6, ft.Height);
+                ctx.DrawRectangle(halo, null, r, 4, 4);
+                ctx.DrawText(ft, new Point(r.X + 3, r.Y));
+            }
+        }
     }
 
     private void DrawLines(DrawingContext ctx)
@@ -291,7 +360,7 @@ public sealed class MapControl : Control
         }
     }
 
-    private static IBrush AccentBrush => Application.Current?.TryGetResource("App.Accent", null, out var r) == true && r is IBrush b ? b : new SolidColorBrush(Color.Parse("#2463EB"));
+    private static IBrush AccentBrush => Application.Current?.TryGetResource("App.Accent", Application.Current.ActualThemeVariant, out var r) == true && r is IBrush b ? b : new SolidColorBrush(Color.Parse("#2463EB"));
 
     private void DrawSelection(DrawingContext ctx, double w, double h)
     {
@@ -356,7 +425,7 @@ public sealed class MapControl : Control
         var visible = VisibleMarkers();
         var small = !IsInteractive || Bounds.Width < 320;
         var radius = small ? 9.0 : 12.0;
-        var labelled = ShowLabels && !small && (visible.Count < 60 || Zoom >= 11);
+        var labelled = ShowLabels && !small && (visible.Count < (CompactMarkers ? 25 : 60) || Zoom >= 11);
         var selected = SelectedMarker;
         foreach (var (m, p) in visible.OrderBy(v => v.Marker == selected ? 1 : 0))
         {
@@ -375,6 +444,13 @@ public sealed class MapControl : Control
                         ctx.DrawGeometry(new SolidColorBrush(Color.Parse("#E5484D")), new Pen(Brushes.White, 1.2 / scale), pin);
                 }
                 if (!small && !string.IsNullOrEmpty(m.Label)) DrawLabel(ctx, m.Label, new Point(p.X, p.Y + 4), dark, true);
+                continue;
+            }
+            if (CompactMarkers && m.Kind != MapMarkerKind.Self)
+            {
+                var dot = isSel ? 8.0 : 5.5;
+                ctx.DrawEllipse(new SolidColorBrush(color, m.Kind == MapMarkerKind.Discovered ? 0.6 : 1), new Pen(Brushes.White, isSel ? 2.5 : 1.5), p, dot, dot);
+                if (labelled || isSel) DrawLabel(ctx, m.Label, new Point(p.X, p.Y + dot + 3), dark, isSel);
                 continue;
             }
             var fill = m.Kind == MapMarkerKind.Discovered ? new SolidColorBrush(color, 0.55) : new SolidColorBrush(color);

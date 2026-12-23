@@ -48,6 +48,7 @@ public sealed partial class MapViewModel : ViewModelBase
         _showRepeaters = s.MapShowRepeaters;
         _showRooms = s.MapShowRooms;
         _showDiscovered = s.MapShowDiscovered;
+        _showGrid = s.MapShowGrid;
         _filter = (s.MapFilter ?? new MapAdvancedFilter()).Sanitized();
         _reload = new Debouncer(TimeSpan.FromMilliseconds(300), Reload);
         _persist = new Debouncer(TimeSpan.FromSeconds(1), Persist);
@@ -94,6 +95,10 @@ public sealed partial class MapViewModel : ViewModelBase
     [ObservableProperty] private bool _showRooms;
     [ObservableProperty] private bool _showDiscovered;
     [ObservableProperty] private bool _showLabels = true;
+    /// <summary>Maidenhead grid squares over the map.</summary>
+    [ObservableProperty] private bool _showGrid;
+    /// <summary>"3 distant pins excluded": left out when zooming to all nodes.</summary>
+    [ObservableProperty] private string? _excludedText;
     [ObservableProperty] private MapMarker? _selectedMarker;
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private string _pointerText = "";
@@ -153,6 +158,7 @@ public sealed partial class MapViewModel : ViewModelBase
     partial void OnShowRepeatersChanged(bool value) { _persist.Trigger(); Reload(); }
     partial void OnShowRoomsChanged(bool value) { _persist.Trigger(); Reload(); }
     partial void OnShowDiscoveredChanged(bool value) { _persist.Trigger(); Reload(); }
+    partial void OnShowGridChanged(bool value) => _persist.Trigger();
     partial void OnDownloadMaxZoomChanged(int value) => UpdateEstimate();
     partial void OnSelectedDetailChanged(MapDetailOption? value) { if (value is not null) DownloadMaxZoom = value.Zoom; }
     partial void OnIsDownloadPanelOpenChanged(bool value) => UpdateSelectionFrame();
@@ -176,6 +182,7 @@ public sealed partial class MapViewModel : ViewModelBase
         s.MapShowRepeaters = ShowRepeaters;
         s.MapShowRooms = ShowRooms;
         s.MapShowDiscovered = ShowDiscovered;
+        s.MapShowGrid = ShowGrid;
         s.MapFilter = Filter;
     });
 
@@ -274,7 +281,7 @@ public sealed partial class MapViewModel : ViewModelBase
         SelCanManage = value?.Tag is ContactRecord { ContactType: ContactType.Repeater or ContactType.Room or ContactType.Sensor };
         if (value is null) return;
         SelName = value.Label;
-        SelCoords = Formatters.Coordinates(value.Latitude, value.Longitude);
+        SelCoords = Formatters.Coordinates(value.Latitude, value.Longitude) + (MaidenheadLocator.Encode(value.Latitude, value.Longitude) is { } grid ? " · " + grid : "");
         var distance = DistanceFromSelf(value.Latitude, value.Longitude);
         switch (value.Tag)
         {
@@ -387,8 +394,24 @@ public sealed partial class MapViewModel : ViewModelBase
         Zoom = pts.Count == 1 ? 13 : Math.Min(15, MapMath.FitZoom(north, south, west, east, w, h, 110));
     }
 
+    /// <summary>Zooms to the nodes; ones far away from all others (a wrong position, another continent) don't count.</summary>
     [RelayCommand]
-    private void FitAll() => FitPoints(Markers.Select(m => (m.Latitude, m.Longitude)).ToList());
+    private void FitAll()
+    {
+        var fit = MapFit.Fit(Markers.Select(m => (m.Latitude, m.Longitude)), SelfLocation);
+        if (fit is null) return;
+        FitPoints(fit.Inliers.ToList());
+        ExcludedText = fit.Excluded > 0 ? L.Plural(fit.Excluded, "{0} distant pin excluded", "{0} distant pins excluded") : null;
+    }
+
+    [RelayCommand]
+    private void ShowEveryPin()
+    {
+        ExcludedText = null;
+        FitPoints(Markers.Select(m => (m.Latitude, m.Longitude)).ToList());
+    }
+
+    [RelayCommand] private void DismissExcluded() => ExcludedText = null;
 
     [RelayCommand]
     private void CenterOnMe()

@@ -11,6 +11,8 @@
       </ResourceDictionary.MergedDictionaries>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
+          <!-- Services/AppPalettes.cs has these for each colour theme -->
+          <SolidColorBrush x:Key="App.Accent" Color="#2463EB" />
           <SolidColorBrush x:Key="App.Background" Color="#F3F5F9" />
           <SolidColorBrush x:Key="App.Surface" Color="#FFFFFF" />
           <SolidColorBrush x:Key="App.SurfaceAlt" Color="#F7F8FB" />
@@ -30,6 +32,7 @@
           <SolidColorBrush x:Key="App.CodeBackground" Color="#0F1720" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="App.Accent" Color="#2463EB" />
           <SolidColorBrush x:Key="App.Background" Color="#111418" />
           <SolidColorBrush x:Key="App.Surface" Color="#1A1E24" />
           <SolidColorBrush x:Key="App.SurfaceAlt" Color="#161A1F" />
@@ -49,7 +52,6 @@
           <SolidColorBrush x:Key="App.CodeBackground" Color="#0A0D10" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
-      <SolidColorBrush x:Key="App.Accent" Color="#2463EB" />
       <SolidColorBrush x:Key="App.Success" Color="#22A559" />
       <SolidColorBrush x:Key="App.Warning" Color="#E5A00D" />
       <SolidColorBrush x:Key="App.Danger" Color="#E5484D" />

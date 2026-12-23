@@ -9,7 +9,7 @@ public sealed partial class AppDatabase
         Id,RadioId,ContactId,ChannelIndex,Text,Timestamp,CreatedAt,SortDate,Direction,Status,TextType,AckCode,PathLength,Snr,PathNodes,
         SenderKeyPrefix,SenderName,IsRead,ReplyToId,RoundTripTime,HeardRepeats,SendCount,RetryAttempt,MaxRetryAttempts,DedupKey,
         ContainsSelfMention,MentionSeen,ReactionSummary,RouteType,RegionScope,SenderTimestamp,TimestampCorrected,LinkPreviewUrl,
-        LinkPreviewTitle,LinkPreviewImage,LinkPreviewFetched
+        LinkPreviewTitle,LinkPreviewImage,LinkPreviewFetched,DataType,DataPayload
         """;
 
     private static readonly string MessageUpsertSql = BuildMessageUpsert();
@@ -268,9 +268,9 @@ public sealed partial class AppDatabase
         using var c = Open();
         c.Execute("""
             INSERT INTO RxLog(Id,RadioId,ReceivedAt,Snr,Rssi,RouteType,PayloadType,PayloadVersion,PathLength,PathNodes,PacketPayload,RawPayload,
-                PacketHash,ChannelIndex,ChannelName,DecryptStatus,FromContactName,SenderTimestamp,DecodedText,TransportCode,RegionScope)
+                PacketHash,ChannelIndex,ChannelName,DecryptStatus,FromContactName,SenderTimestamp,DecodedText,TransportCode,RegionScope,DataType,DataPayload)
             VALUES(@Id,@RadioId,@ReceivedAt,@Snr,@Rssi,@RouteType,@PayloadType,@PayloadVersion,@PathLength,@PathNodes,@PacketPayload,@RawPayload,
-                @PacketHash,@ChannelIndex,@ChannelName,@DecryptStatus,@FromContactName,@SenderTimestamp,@DecodedText,@TransportCode,@RegionScope)
+                @PacketHash,@ChannelIndex,@ChannelName,@DecryptStatus,@FromContactName,@SenderTimestamp,@DecodedText,@TransportCode,@RegionScope,@DataType,@DataPayload)
             """, r);
     }
 
@@ -295,11 +295,14 @@ public sealed partial class AppDatabase
             new { radioId, s = (int)status, sinceMs }).ToList();
     }
 
-    public void UpdateRxLogDecryption(string id, int? channelIndex, string? channelName, long? senderTimestamp, string? decodedText, DecryptStatus status)
+    public void UpdateRxLogDecryption(string id, int? channelIndex, string? channelName, long? senderTimestamp, string? decodedText, DecryptStatus status,
+        int? dataType = null, byte[]? dataPayload = null)
     {
         using var c = Open();
-        c.Execute("UPDATE RxLog SET ChannelIndex=@channelIndex, ChannelName=@channelName, SenderTimestamp=@senderTimestamp, DecodedText=@decodedText, DecryptStatus=@s WHERE Id=@id",
-            new { id, channelIndex, channelName, senderTimestamp, decodedText, s = (int)status });
+        c.Execute("""
+            UPDATE RxLog SET ChannelIndex=@channelIndex, ChannelName=@channelName, SenderTimestamp=@senderTimestamp, DecodedText=@decodedText, DecryptStatus=@s,
+                DataType=@dataType, DataPayload=@dataPayload WHERE Id=@id
+            """, new { id, channelIndex, channelName, senderTimestamp, decodedText, s = (int)status, dataType, dataPayload });
     }
 
     public void ClearRxLog(string radioId)
@@ -374,8 +377,11 @@ public sealed partial class AppDatabase
     {
         using var c = Open();
         c.Execute("""
-            INSERT OR REPLACE INTO RoomMessages(Id,SessionId,AuthorKeyPrefix,AuthorName,Text,Timestamp,CreatedAt,IsFromSelf,Status,DedupKey,AckCode,RetryAttempt)
-            VALUES(@Id,@SessionId,@AuthorKeyPrefix,@AuthorName,@Text,@Timestamp,@CreatedAt,@IsFromSelf,@Status,@DedupKey,@AckCode,@RetryAttempt)
+            INSERT INTO RoomMessages(Id,SessionId,AuthorKeyPrefix,AuthorName,Text,Timestamp,CreatedAt,IsFromSelf,Status,DedupKey,AckCode,RetryAttempt,ReactionSummary)
+            VALUES(@Id,@SessionId,@AuthorKeyPrefix,@AuthorName,@Text,@Timestamp,@CreatedAt,@IsFromSelf,@Status,@DedupKey,@AckCode,@RetryAttempt,@ReactionSummary)
+            ON CONFLICT(Id) DO UPDATE SET AuthorKeyPrefix=excluded.AuthorKeyPrefix, AuthorName=excluded.AuthorName, Text=excluded.Text,
+                Timestamp=excluded.Timestamp, CreatedAt=excluded.CreatedAt, IsFromSelf=excluded.IsFromSelf, Status=excluded.Status,
+                DedupKey=excluded.DedupKey, AckCode=excluded.AckCode, RetryAttempt=excluded.RetryAttempt
             """, m);
     }
 

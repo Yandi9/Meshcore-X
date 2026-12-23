@@ -451,9 +451,11 @@ public sealed class Mc1Backup
                     ["isMuted"] = c.IsMuted,
                     ["isFavorite"] = c.IsFavorite,
                     ["isPinned"] = c.IsPinned,
+                    ["isMyNode"] = c.IsWatched, // on the Watchlist
                     ["unreadCount"] = 0,
                     ["unreadMentionCount"] = 0,
                 };
+                if (c.WatchFirmware is { } firmware) o["myNodeFirmwareVersion"] = firmware;
                 if (c.LastHeard > 0) o["lastHeardTimestamp"] = (uint)(c.LastHeard / 1000);
                 if (!string.IsNullOrWhiteSpace(c.Nickname)) o["nickname"] = c.Nickname;
                 if (c.LastMessageAt > 0) o["lastMessageDate"] = Seconds(Time.FromMs(c.LastMessageAt));
@@ -624,7 +626,72 @@ public sealed class Mc1Backup
         ["dmDirectAttempts"] = DmSendBudget.ClampDirect(s.DmDirectAttempts),
         ["dmFloodAttempts"] = DmSendBudget.ClampFlood(s.DmFloodAttempts),
         ["remoteFloodFallback"] = s.RemoteFloodFallback,
+        ["lowBatteryThreshold"] = LowBatteryAlerts.Normalize(s.LowBatteryThreshold),
+        ["mapShowGrid"] = s.MapShowGrid,
+        ["rxLogFilter"] = new JsonObject
+        {
+            ["route"] = s.RxLogFilter.Route switch { RxRouteFilter.Flood => "floodOnly", RxRouteFilter.Direct => "directOnly", _ => "all" },
+            ["decrypt"] = s.RxLogFilter.Decrypt switch { RxDecryptFilter.Decrypted => "decrypted", RxDecryptFilter.Failed => "failed", _ => "all" },
+            ["hiddenPayloadTypeRawValues"] = new JsonArray(s.RxLogFilter.HiddenTypes.Select(t => (JsonNode?)t).ToArray()),
+            ["groupsArrivals"] = s.RxLogFilter.GroupDuplicates,
+        }.ToJsonString(),
+        ["quickRepliesPreferences"] = QuickRepliesTo(s.QuickReplies),
     };
+
+    private static JsonObject QuickRepliesTo(QuickReplySettings q) => new()
+    {
+        ["templates"] = new JsonArray(q.Items.Select(t => (JsonNode?)new JsonObject
+        {
+            ["id"] = Uuid(t.Id),
+            ["kind"] = t.IsMessage ? "quickMessage" : "messageReply",
+            ["segments"] = new JsonArray(QuickReplyText.Parse(t.Text).Select(p => (JsonNode?)new JsonObject
+            {
+                ["type"] = p.Token is null ? "text" : "token",
+                ["value"] = p.Token is { } token ? QuickReplyText.Placeholder(token)[1..^1] : p.Text,
+            }).ToArray()),
+        }).ToArray()),
+        ["pathFormat"] = new JsonObject
+        {
+            ["separator"] = q.Separator.ToString().ToLowerInvariant(),
+            ["uppercaseHex"] = q.UppercaseHex,
+            ["zeroHopStyle"] = q.ZeroHopAsNumber ? "zeroHop" : "direct",
+        },
+    };
+
+    private static QuickReplySettings QuickRepliesFrom(JsonObject o)
+    {
+        var q = new QuickReplySettings();
+        if (o["templates"] is JsonArray)
+            q.Items = Objects(o["templates"]).Select(t => new QuickReply
+            {
+                Id = Str(t["id"]) ?? Guid.NewGuid().ToString(),
+                IsMessage = Str(t["kind"]) == "quickMessage",
+                Text = string.Concat(Objects(t["segments"]).Select(s => Str(s["type"]) == "token" ? "{" + Str(s["value"]) + "}" : Str(s["value"]))),
+            }).Where(t => t.Text.Trim().Length > 0).ToList();
+        if (o["pathFormat"] is JsonObject f)
+        {
+            q.Separator = Str(f["separator"]) switch { "arrow" => HopSeparator.Arrow, "space" => HopSeparator.Space, _ => HopSeparator.Comma };
+            if (f["uppercaseHex"] is JsonValue upper) q.UppercaseHex = Bool(upper);
+            q.ZeroHopAsNumber = Str(f["zeroHopStyle"]) == "zeroHop";
+        }
+        return q;
+    }
+
+    private static RxLogFilterSettings? RxLogFilterFrom(string? json)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(json) || JsonNode.Parse(json) is not JsonObject o) return null;
+            return new()
+            {
+                Route = Str(o["route"]) switch { "floodOnly" => RxRouteFilter.Flood, "directOnly" => RxRouteFilter.Direct, _ => RxRouteFilter.All },
+                Decrypt = Str(o["decrypt"]) switch { "decrypted" => RxDecryptFilter.Decrypted, "failed" => RxDecryptFilter.Failed, _ => RxDecryptFilter.All },
+                HiddenTypes = o["hiddenPayloadTypeRawValues"] is JsonArray hidden ? hidden.Select(h => (int)Num(h)).ToList() : [],
+                GroupDuplicates = Bool(o["groupsArrivals"]),
+            };
+        }
+        catch (JsonException) { return null; }
+    }
 
     // MARK: Restore
 
@@ -702,6 +769,14 @@ public sealed class Mc1Backup
             foreach (var c in ContactsOf(d))
                 if (Pinned(c, legacyFavorite: true) && Bytes(c["publicKey"]) is { Length: 32 } k && db.GetContactByKey(radioId, k) is { IsPinned: false } pc)
                     db.SetContactPinned(pc.Id, true);
+        // The Watchlist, too: a backup adds nodes to it.
+        if (o.Contacts)
+            foreach (var c in ContactsOf(d))
+                if (Bool(c["isMyNode"]) && Bytes(c["publicKey"]) is { Length: 32 } k && db.GetContactByKey(radioId, k) is { IsWatched: false } watched)
+                {
+                    db.SetWatched(watched.Id, true);
+                    if (Str(c["myNodeFirmwareVersion"]) is { Length: > 0 } version) db.SetWatchFirmware(watched.Id, version);
+                }
         if (o.Channels)
             foreach (var c in ChannelsOf(d))
                 if (Pinned(c, legacyFavorite: true) && Bytes(c["secret"]) is { Length: 16 } sec
@@ -794,6 +869,10 @@ public sealed class Mc1Backup
             if (u["dmDirectAttempts"] is JsonValue da) s.DmDirectAttempts = DmSendBudget.ClampDirect((int)Num(da, DmSendBudget.DefaultDirectAttempts));
             if (u["dmFloodAttempts"] is JsonValue fa) s.DmFloodAttempts = DmSendBudget.ClampFlood((int)Num(fa, DmSendBudget.DefaultFloodAttempts));
             if (u["remoteFloodFallback"] is JsonValue rf) s.RemoteFloodFallback = Bool(rf);
+            if (u["lowBatteryThreshold"] is JsonValue lb) s.LowBatteryThreshold = LowBatteryAlerts.Normalize((int)Num(lb, LowBatteryAlerts.Default));
+            if (u["mapShowGrid"] is JsonValue mg) s.MapShowGrid = Bool(mg);
+            if (RxLogFilterFrom(Str(u["rxLogFilter"])) is { } rx) s.RxLogFilter = rx;
+            if (u["quickRepliesPreferences"] is JsonObject qr) s.QuickReplies = QuickRepliesFrom(qr);
             if (u["regionSelection"] is JsonObject region && Str(region["countryCode"]) is { Length: 2 } country)
             {
                 s.PresetCountry = country.ToUpperInvariant();

@@ -76,6 +76,15 @@
             <TextBlock Text="{l:T 'Unfavorite'}" IsVisible="{Binding IsFavorite}" />
           </StackPanel>
         </Button>
+        <Button Margin="0,0,8,8" Command="{Binding ToggleWatchedCommand}" IsVisible="{Binding CanWatch}"
+                ToolTip.Tip="{l:T 'The Watchlist shows battery and firmware at the top of Contacts.'}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Classes="small" Data="{StaticResource Icon.EyePlus}" IsVisible="{Binding !IsWatched}" />
+            <PathIcon Classes="small" Data="{StaticResource Icon.EyeMinus}" IsVisible="{Binding IsWatched}" />
+            <TextBlock Text="{l:T 'Add to Watchlist'}" IsVisible="{Binding !IsWatched}" />
+            <TextBlock Text="{l:T 'Remove from Watchlist'}" IsVisible="{Binding IsWatched}" />
+          </StackPanel>
+        </Button>
         <Button Margin="0,0,8,8">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <PathIcon Classes="small" Data="{StaticResource Icon.DotsHorizontal}" />
@@ -148,16 +157,27 @@
         </Grid>
       </Border>
 
-      <TextBlock Classes="section" Text="{l:T 'SHARE MY TELEMETRY WITH THIS CONTACT'}" />
-      <Border Classes="group">
-        <StackPanel Margin="0,6">
-          <TextBlock Classes="hint" Text="{l:T 'Applies when your radio\'s telemetry mode is \'Trusted contacts only\' (Radio → Telemetry).'}" Margin="0,0,0,6" />
-          <CheckBox Content="{l:T 'Battery and basic status'}" IsChecked="{Binding ShareTelemetryBase}" />
-          <CheckBox Content="{l:T 'Location'}" IsChecked="{Binding ShareTelemetryLocation}" />
-          <CheckBox Content="{l:T 'Environment sensors'}" IsChecked="{Binding ShareTelemetryEnvironment}" />
-          <Button Content="{l:T 'Save'}" HorizontalAlignment="Left" Margin="0,6,0,4" Command="{Binding SaveTelemetryPermissionsCommand}" />
-        </StackPanel>
-      </Border>
+      <StackPanel DataContext="{Binding Sharing}" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" x:DataType="vm:ContactSharingViewModel">
+        <TextBlock Classes="section" Text="{l:T 'SHARE MY TELEMETRY WITH THIS CONTACT'}" />
+        <Border Classes="group">
+          <StackPanel>
+            <ItemsControl ItemsSource="{Binding Items}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TelemetryShareItem">
+                  <Grid ColumnDefinitions="*,Auto,Auto" Classes="setting">
+                    <TextBlock Classes="label" Text="{Binding Name}" />
+                    <TextBlock Grid.Column="1" Classes="caption" Text="{Binding State}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <ToggleSwitch Grid.Column="2" IsChecked="{Binding IsShared}" IsEnabled="{Binding CanChange}" OnContent="" OffContent="" AutomationProperties.Name="{Binding Name}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Classes="hint" Text="{Binding Notes}" Margin="0,2,0,4" IsVisible="{Binding Notes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <Button Classes="link" Content="{l:T 'Sharing permissions…'}" Margin="0,2,0,8" Command="{Binding $parent[UserControl].((vm:ContactDetailViewModel)DataContext).OpenSharingPermissionsCommand}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
 
       <TextBlock Classes="section" Text="{l:T 'PUBLIC KEY'}" />
       <Border Classes="group" Padding="16,10">

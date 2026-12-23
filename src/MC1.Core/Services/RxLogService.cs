@@ -131,7 +131,28 @@ public sealed class RxLogService(MeshApp app)
         List<(string, byte[])> scopes;
         lock (_lock) { channels = _channels; keys = _x25519ByPrefix; pk = _privateKey; scopes = _scopeKeys; }
 
-        if (p.PayloadType is PayloadType.GroupText or PayloadType.GroupData)
+        if (p.PayloadType == PayloadType.GroupData)
+        {
+            rec.DecryptStatus = (int)DecryptStatus.Pending;
+            if (p.PacketPayload.Length >= 1 + ChannelCrypto.MacSize + 16)
+            {
+                var enc = p.PacketPayload.From(1);
+                rec.DecryptStatus = (int)DecryptStatus.NoMatchingKey;
+                foreach (var (idx, (secret, name)) in channels)
+                {
+                    if (ChannelCrypto.DecryptPlaintext(enc, secret) is not { } plain) continue;
+                    if (ChannelCrypto.ReadGroupDatagram(plain) is not { } data) continue;
+                    rec.ChannelIndex = idx;
+                    rec.ChannelName = name;
+                    rec.DataType = data.DataType;
+                    rec.DataPayload = data.Data;
+                    rec.DecodedText = ChannelAppData.Decode(data.DataType, data.Data) is { } content ? $"{content.SenderName}: {content.Text}" : null;
+                    rec.DecryptStatus = (int)DecryptStatus.Success;
+                    break;
+                }
+            }
+        }
+        if (p.PayloadType == PayloadType.GroupText)
         {
             if (p.PacketPayload.Length >= 1 + ChannelCrypto.MacSize + 16)
             {
@@ -199,7 +220,7 @@ public sealed class RxLogService(MeshApp app)
                 if (parsed is null) continue;
                 var r = Decode(parsed, radioId);
                 if (r.DecryptStatus != (int)DecryptStatus.Success) continue;
-                app.Db.UpdateRxLogDecryption(e.Id, r.ChannelIndex, r.ChannelName, r.SenderTimestamp, r.DecodedText, DecryptStatus.Success);
+                app.Db.UpdateRxLogDecryption(e.Id, r.ChannelIndex, r.ChannelName, r.SenderTimestamp, r.DecodedText, DecryptStatus.Success, r.DataType, r.DataPayload);
                 r.Id = e.Id;
                 r.ReceivedAt = e.ReceivedAt;
                 ProcessForRepeats(r);
@@ -212,6 +233,17 @@ public sealed class RxLogService(MeshApp app)
     /// <summary>Counts echoes of our own channel posts (heard repeats) and extra paths of received ones.</summary>
     private void ProcessForRepeats(RxLogRecord e)
     {
+        if (e is { DataPayload: { } data, DataType: { } type, ChannelIndex: { } channel } && ChannelAppData.IsSupported(type))
+        {
+            if (app.Db.RepeatExistsForRxEntry(e.Id)) return;
+            foreach (var m in app.Db.GetDatagramMessages(e.RadioId, channel, type, data, e.ReceivedAt / 1000, ChannelAppData.MatchWindowSeconds))
+            {
+                if (!m.IsOutgoing) { RecordDistinctPath(m, e); return; }
+                SaveOwnRepeat(m, e);
+                return;
+            }
+            return;
+        }
         if (e.Payload != PayloadType.GroupText || e.Decrypt != DecryptStatus.Success || e.DecodedText is null || e.ChannelIndex is not { } idx || e.SenderTimestamp is not { } ts) return;
         var radioId = e.RadioId;
         var (sender, text) = ChannelMessageFormat.Parse(e.DecodedText);
@@ -220,9 +252,7 @@ public sealed class RxLogService(MeshApp app)
         var own = sender == app.SelfName ? app.Db.FindSentChannelMessage(radioId, idx, ts, text) : null;
         if (own is not null)
         {
-            app.Db.SaveRepeat(new MessageRepeatRecord { MessageId = own.Id, PathNodes = e.PathNodes, PathLength = e.PathLength, Snr = e.Snr, Rssi = e.Rssi, RxLogEntryId = e.Id, ReceivedAt = e.ReceivedAt });
-            app.Db.IncrementHeardRepeats(own.Id);
-            app.Notify(DataKind.Messages, MessageService.ChannelKey(idx), own.Id);
+            SaveOwnRepeat(own, e);
             return;
         }
         var dedup = DeduplicationKey.ContentBased(null, idx, sender, ts, text);
@@ -231,11 +261,19 @@ public sealed class RxLogService(MeshApp app)
         RecordDistinctPath(msg, e);
     }
 
+    private void SaveOwnRepeat(MessageRecord own, RxLogRecord e)
+    {
+        app.Db.SaveRepeat(new MessageRepeatRecord { MessageId = own.Id, PathNodes = e.PathNodes, PathLength = e.PathLength, Snr = e.Snr, Rssi = e.Rssi, RxLogEntryId = e.Id, ReceivedAt = e.ReceivedAt });
+        app.Db.IncrementHeardRepeats(own.Id);
+        app.Notify(DataKind.Messages, MessageService.ChannelKey(own.ChannelIndex ?? 0), own.Id);
+    }
+
     private void RecordDistinctPath(MessageRecord msg, RxLogRecord e)
     {
         if (msg.PathNodes is null)
         {
             app.Db.AdoptIncomingPath(msg.Id, e.PathNodes, e.PathLength);
+            app.Db.SetIncomingRoute(msg.Id, e.RouteType, e.RegionScope);
             return;
         }
         if (msg.PathNodes.SequenceEquals(e.PathNodes)) return;
@@ -258,6 +296,22 @@ public sealed class RxLogService(MeshApp app)
         }
         return null;
     }
+
+    /// <summary>How strong a channel message was, from the packet log (null: not logged, or a direct message).</summary>
+    public int? RssiOf(MessageRecord m)
+    {
+        if (m.ChannelIndex is not { } channel || m.IsOutgoing) return null;
+        var packets = m is { DataType: { } type, DataPayload: { } data }
+            ? app.Db.GetRxLogDatagrams(m.RadioId, channel, type, data, m.CreatedAt - ChannelAppData.MatchWindowSeconds * 1000L)
+            : app.Db.GetRxLogForChannel(m.RadioId, channel, m.WireTimestamp).Where(e => e.DecodedText is { } t && ChannelMessageFormat.Parse(t).Item2 == m.Text).ToList();
+        return (packets.FirstOrDefault(e => m.PathNodes is { } path && e.PathNodes.SequenceEquals(path)) ?? packets.FirstOrDefault())?.Rssi;
+    }
+
+    /// <summary>The first over-the-air copy of a just-received channel data packet.</summary>
+    internal RxPathInfo? LookupPathForDatagram(string radioId, int channelIndex, int dataType, byte[] data) =>
+        app.Db.GetRxLogDatagrams(radioId, channelIndex, dataType, data, Time.Now() - ChannelAppData.MatchWindowSeconds * 1000L).FirstOrDefault() is { } e
+            ? new RxPathInfo(e.PathLength, e.PathNodes, e.RouteType, e.RegionScope)
+            : null;
 
     public IReadOnlyList<RxLogRecord> Recent(int limit = 1000) => _radioId is { } id ? app.Db.GetRxLog(id, limit) : app.RadioId is { } r ? app.Db.GetRxLog(r, limit) : [];
 

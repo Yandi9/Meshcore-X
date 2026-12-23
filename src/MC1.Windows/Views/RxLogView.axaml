@@ -5,13 +5,19 @@
              xmlns:conv="using:MC1.Windows.Converters"
              x:Class="MC1.Windows.Views.RxLogView"
              x:DataType="vm:RxLogViewModel">
+  <UserControl.Styles>
+    <!-- No room for the route when the window is narrow (it's in the details) -->
+    <Style Selector=":is(Control).slim :is(Control).wide">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*,Auto">
-    <Grid ColumnDefinitions="*,Auto" Margin="24,18,24,4">
+    <Grid x:Name="Head" Margin="24,18,24,4">
       <StackPanel>
         <TextBlock Classes="pagetitle" Text="{l:T 'RX Log'}" />
         <TextBlock Classes="hint" Text="{l:T 'Every packet your radio receives, decoded and decrypted where possible.'}" />
       </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+      <WrapPanel x:Name="HeadButtons" ItemSpacing="6" LineSpacing="4" VerticalAlignment="Center">
         <ToggleSwitch OnContent="{l:T 'Logging'}" OffContent="{l:T 'Logging off'}" IsChecked="{Binding LoggingEnabled}" />
         <ToggleButton IsChecked="{Binding Paused}" ToolTip.Tip="{l:T 'Pause live updates'}">
           <StackPanel Orientation="Horizontal" Spacing="4">
@@ -21,62 +27,126 @@
         </ToggleButton>
         <Button Content="{l:T 'Export CSV…'}" Command="{Binding ExportCommand}" />
         <Button Classes="danger" Content="{l:T 'Clear'}" Command="{Binding ClearCommand}" />
-      </StackPanel>
+      </WrapPanel>
     </Grid>
     <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="24,6,24,8">
-      <ComboBox ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" MinWidth="130">
-        <ComboBox.ItemTemplate>
-          <DataTemplate><TextBlock Text="{Binding Converter={x:Static conv:EnumDisplayConverter.Instance}}" /></DataTemplate>
-        </ComboBox.ItemTemplate>
-      </ComboBox>
-      <TextBox Grid.Column="1" Margin="8,0" Watermark="{l:T 'Filter text, sender, channel or hash'}" Text="{Binding Search}" />
+      <Button>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Classes="small" Data="{StaticResource Icon.FilterVariant}" />
+          <TextBlock Text="{l:T 'Filter'}" />
+          <Ellipse Width="8" Height="8" Fill="{DynamicResource App.Accent}" IsVisible="{Binding IsFiltered}" />
+        </StackPanel>
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <StackPanel Width="280" Spacing="6">
+              <Grid ColumnDefinitions="*,150" RowDefinitions="Auto,Auto">
+                <TextBlock Text="{l:T 'Route'}" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Routes}" SelectedIndex="{Binding Route}" HorizontalAlignment="Stretch" Margin="0,0,0,6" />
+                <TextBlock Grid.Row="1" Text="{l:T 'Decryption'}" VerticalAlignment="Center" />
+                <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding DecryptStates}" SelectedIndex="{Binding Decrypt}" HorizontalAlignment="Stretch" />
+              </Grid>
+              <CheckBox Content="{l:T 'Group duplicates'}" IsChecked="{Binding GroupDuplicates}" ToolTip.Tip="{l:T 'One line per packet, however often it was heard'}" />
+              <TextBlock Classes="section" Text="{l:T 'PACKET TYPES'}" Margin="0,4,0,0" />
+              <ScrollViewer MaxHeight="300">
+                <ItemsControl ItemsSource="{Binding Types}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RxTypeChoice">
+                      <CheckBox IsChecked="{Binding IsShown}" MinHeight="28" Padding="6,2">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <Ellipse Width="10" Height="10" Fill="{Binding Color, Converter={x:Static conv:HexBrushConverter.Instance}}" />
+                          <TextBlock Text="{Binding Name}" />
+                        </StackPanel>
+                      </CheckBox>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <Button Classes="link" Content="{l:T 'Clear filters'}" Command="{Binding ClearFiltersCommand}" Margin="4,4" />
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+      <TextBox Grid.Column="1" Margin="8,0" Watermark="{l:T 'Text, channel, node (name or key) or hash'}" Text="{Binding Search}" />
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
         <TextBlock Classes="caption" Text="{Binding CountText}" />
-        <TextBlock Classes="caption" Foreground="{DynamicResource App.Warning}" Text="{Binding PendingCount, StringFormat={l:T '+{0} new'}}"
-                   IsVisible="{Binding PendingCount, Converter={x:Static conv:PositiveConverter.Instance}}" />
       </StackPanel>
     </Grid>
-    <Grid Grid.Row="2" ColumnDefinitions="*,320" Margin="24,0,24,0">
+    <Grid x:Name="Body" Grid.Row="2" Margin="24,0,24,0">
       <Border Classes="card" Padding="0">
         <DockPanel>
-          <Grid DockPanel.Dock="Top" ColumnDefinitions="88,96,100,58,46,46,*" Margin="12,8,12,6">
+          <Grid DockPanel.Dock="Top" x:Name="ListHead" ColumnDefinitions="84,*,Auto,Auto" Margin="12,8,12,6">
             <TextBlock Classes="caption" Text="{l:T 'Time'}" />
-            <TextBlock Grid.Column="1" Classes="caption" Text="{l:T 'Type'}" />
-            <TextBlock Grid.Column="2" Classes="caption" Text="{l:T 'Route'}" />
-            <TextBlock Grid.Column="3" Classes="caption" Text="{l:T 'Hops'}" />
-            <TextBlock Grid.Column="4" Classes="caption" Text="SNR" />
-            <TextBlock Grid.Column="5" Classes="caption" Text="RSSI" />
-            <TextBlock Grid.Column="6" Classes="caption" Text="{l:T 'Content'}" />
+            <TextBlock Grid.Column="1" Classes="caption" Text="{l:T 'Packet'}" />
+            <TextBlock Grid.Column="2" Classes="caption wide" Width="96" Text="{l:T 'Route'}" />
+            <TextBlock Grid.Column="3" Classes="caption" Width="76" Text="{l:T 'Signal'}" />
           </Grid>
-          <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
+          <Panel>
+          <ListBox x:Name="Packets" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
             <ListBox.Styles>
-              <Style Selector="ListBoxItem"><Setter Property="Padding" Value="12,4" /><Setter Property="MinHeight" Value="26" /></Style>
+              <Style Selector="ListBoxItem"><Setter Property="Padding" Value="12,5" /><Setter Property="MinHeight" Value="26" /></Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:RxLogRow">
-                <Grid ColumnDefinitions="88,96,100,58,46,46,*">
+                <Grid ColumnDefinitions="84,*,Auto,Auto" Background="Transparent">
+                  <Grid.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="{l:T 'Copy raw packet'}" Command="{Binding $parent[UserControl].((vm:RxLogViewModel)DataContext).CopyRawCommand}" CommandParameter="{Binding}">
+                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.ContentCopy}" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{l:T 'Copy hash'}" Command="{Binding $parent[UserControl].((vm:RxLogViewModel)DataContext).CopyHashCommand}" CommandParameter="{Binding}">
+                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.Pound}" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{l:T 'Hide this packet type'}" Command="{Binding $parent[UserControl].((vm:RxLogViewModel)DataContext).HideTypeCommand}" CommandParameter="{Binding}">
+                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.EyeOff}" /></MenuItem.Icon>
+                      </MenuItem>
+                    </ContextMenu>
+                  </Grid.ContextMenu>
                   <TextBlock Text="{Binding Time}" Classes="mono" FontSize="12" />
-                  <TextBlock Grid.Column="1" Text="{Binding Type}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding TypeColor, Converter={x:Static conv:HexBrushConverter.Instance}}" />
-                  <TextBlock Grid.Column="2" Text="{Binding Route}" FontSize="12" />
-                  <TextBlock Grid.Column="3" Text="{Binding Hops}" FontSize="12" />
-                  <TextBlock Grid.Column="4" Text="{Binding Snr}" FontSize="12" />
-                  <TextBlock Grid.Column="5" Text="{Binding Rssi}" FontSize="12" />
-                  <TextBlock Grid.Column="6" Text="{Binding Summary}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                  <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                    <TextBlock FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CopiesTip}">
+                      <Run Text="{Binding Type}" FontWeight="SemiBold" Foreground="{Binding TypeColor, Converter={x:Static conv:HexBrushConverter.Instance}}" />
+                      <Run Text="{Binding CopiesText}" FontWeight="Bold" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding Summary}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Classes="wide" Width="96">
+                    <TextBlock Text="{Binding Route}" FontSize="12" />
+                    <TextBlock Text="{Binding HopsText}" Classes="caption" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="3" Width="76">
+                    <TextBlock Text="{Binding SnrText}" FontSize="12" />
+                    <TextBlock Text="{Binding RssiText}" Classes="caption" />
+                  </StackPanel>
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <Button Classes="accent" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8" CornerRadius="15" Padding="14,5" Command="{Binding ShowPendingCommand}"
+                  ToolTip.Tip="{l:T 'Show them and go to the top'}" IsVisible="{Binding PendingCount, Converter={x:Static conv:PositiveConverter.Instance}}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Classes="small" Data="{StaticResource Icon.ArrowUp}" Foreground="White" />
+              <TextBlock Text="{Binding PendingText}" />
+            </StackPanel>
+          </Button>
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4" Margin="24" IsVisible="{Binding EmptyTitle, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Classes="hint" Text="{Binding EmptyHint}" TextAlignment="Center" />
+          </StackPanel>
+          </Panel>
         </DockPanel>
       </Border>
-      <Border Grid.Column="1" Classes="card" Margin="12,0,0,0" Padding="12">
+      <Border x:Name="Side" Classes="card" Padding="12">
         <DockPanel>
           <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
             <TextBlock Classes="h3" Text="{l:T 'Packet details'}" />
-            <Button Grid.Column="1" Classes="link" Content="{l:T 'Copy'}" Command="{Binding CopyDetailCommand}" />
+            <Button Grid.Column="1" Classes="link" Content="{l:T 'Copy'}" Command="{Binding CopyDetailCommand}" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </Grid>
-          <ScrollViewer HorizontalScrollBarVisibility="Auto">
-            <SelectableTextBlock Text="{Binding DetailText}" Classes="mono" FontSize="11.5" />
-          </ScrollViewer>
+          <Panel>
+            <TextBlock Classes="hint" Text="{l:T 'Select a packet to see details.'}" TextWrapping="Wrap" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNull}}" />
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <SelectableTextBlock Text="{Binding DetailText}" Classes="mono" FontSize="11.5" />
+            </ScrollViewer>
+          </Panel>
         </DockPanel>
       </Border>
     </Grid>

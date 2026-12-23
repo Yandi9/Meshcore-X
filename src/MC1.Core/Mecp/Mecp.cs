@@ -1,12 +1,13 @@
 using System.Collections.Concurrent;
-using System.Text;
+using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace MC1.Core.Mecp;
 
 /// <summary>
 /// A decoded MECP (Mesh Emergency Communication Protocol) message: <c>MECP/&lt;severity&gt;/&lt;codes…&gt; [free text]</c>.
-/// Port of Swift <c>MECPMessage</c>/<c>MECPDecode</c> (MeshCore One 1.7).
+/// Port of Swift <c>MECPMessage</c>/<c>MECPDecode</c> (MeshCore One).
 /// </summary>
 public sealed record MecpMessage(MecpSeverity Severity, IReadOnlyList<string> Codes, string? FreeText)
 {
@@ -22,97 +23,151 @@ public sealed record MecpMessage(MecpSeverity Severity, IReadOnlyList<string> Co
 
 public enum MecpSeverity { Mayday = 0, Urgent = 1, Safety = 2, Routine = 3 }
 
-/// <summary>The MECP wire grammar. A string that doesn't match decodes to null.</summary>
-public static class MecpDecode
+/// <summary>The MECP wire grammar (MeshCore One 1.9). A string that doesn't match decodes to null.</summary>
+public static partial class MecpDecode
 {
-    private const string Prefix = "MECP/";
-    private const int BodyLead = 2;
-    private const string EtaCode = "R03";
-    private const string PaxSuffix = "pax";
+    internal const string EtaCode = "R03";
+    private const string NoBreak = @"[^\n\f\r\u0085\u2028\u2029]";
+    private const string NoSpace = @"[^ \t\n\f\r\u0085\u2028\u2029]";
+
+    [GeneratedRegex(@"\AMECP/([0-3])/([A-Z][0-9]{2}(?: [A-Z][0-9]{2})*)(?: (" + NoSpace + "(?:" + NoBreak + "*" + NoSpace + @")?))?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex MessageRegex();
+
+    [GeneratedRegex("0*([1-9][0-9]*) ?[Pp][Aa][Xx]", RegexOptions.CultureInvariant)]
+    private static partial Regex PaxRegex();
+
+    [GeneratedRegex("@(2[0-3]|[01][0-9]|[0-9]):?([0-5][0-9])", RegexOptions.CultureInvariant)]
+    private static partial Regex TimeRegex();
+
+    [GeneratedRegex(@"\A[a-z][a-z0-9-]{0,31}", RegexOptions.CultureInvariant)]
+    private static partial Regex AppRegex();
+
+    [GeneratedRegex("(?:[Ee][Tt][Aa] ?)?([0-9]+) ?[Hh] ?([0-9]+) ?[Mm][Ii][Nn]", RegexOptions.CultureInvariant)]
+    private static partial Regex HoursMinutesRegex();
+
+    [GeneratedRegex("(?:[Ee][Tt][Aa] ?)?([0-9]+) ?[Hh]", RegexOptions.CultureInvariant)]
+    private static partial Regex HoursRegex();
+
+    [GeneratedRegex("(?:[Ee][Tt][Aa] ?)?([0-9]+) ?[Mm][Ii][Nn]", RegexOptions.CultureInvariant)]
+    private static partial Regex MinutesRegex();
+
+    [GeneratedRegex("(?:[Ee][Tt][Aa] ?)?([0-9]+) ?[Dd]", RegexOptions.CultureInvariant)]
+    private static partial Regex DaysRegex();
+
+    [GeneratedRegex(@"\A(?:[Ee][Tt][Aa] ?)?([0-9]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex BareDurationRegex();
 
     public static MecpMessage? Decode(string? input)
     {
-        if (input is null || !input.StartsWith(Prefix, StringComparison.Ordinal) || input.Length <= Prefix.Length) return null;
-        var sev = input[Prefix.Length];
-        if (sev is < '0' or > '3') return null;
-        var severity = (MecpSeverity)(sev - '0');
-        var bodyStart = Prefix.Length + BodyLead;
-        var body = bodyStart < input.Length ? input[bodyStart..] : "";
-
-        var codes = new List<string>();
-        var tail = new List<string>();
-        var readingTail = false;
-        foreach (var token in body.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (!readingTail && IsCodeToken(token)) codes.Add(token);
-            else { readingTail = true; tail.Add(token); }
-        }
-        return new MecpMessage(severity, codes, tail.Count == 0 ? null : string.Join(' ', tail));
+        if (input is null || !input.StartsWith("MECP/", StringComparison.Ordinal)) return null;
+        if (input.EndsWith('\n')) input = input[..^1];
+        if (input.EndsWith('\r')) input = input[..^1];
+        if (input.EndsWith(' ') || input.EndsWith('\t')) return null;
+        var m = MessageRegex().Match(input);
+        return m.Success
+            ? new MecpMessage((MecpSeverity)(m.Groups[1].Value[0] - '0'), m.Groups[2].Value.Split(' '), m.Groups[3].Success ? m.Groups[3].Value : null)
+            : null;
     }
 
     internal readonly record struct Extraction(int? PersonCount, string? TimestampHhmm, int? Eta, string? DisplayTail);
 
-    internal static Extraction Extract(string? freeText, IReadOnlyList<string> codes)
+    /// <summary>
+    /// Finds the app's name, the time, the number of people and (for R03) the arrival time in the free text, in that order: a
+    /// later one doesn't use characters an earlier one took. The rest, with the app's name, stays as text.
+    /// </summary>
+    internal static Extraction Extract(string? text, IReadOnlyList<string> codes)
     {
-        if (freeText is null) return default;
-        var removals = new List<(int Start, int End)>();
-        int? pax = null, eta = null;
+        if (text is null) return default;
+        var taken = new List<(int Start, int End)>();
+        var removed = new List<(int Start, int End)>();
+        bool Free(Group m) => taken.All(t => m.Index >= t.End || m.Index + m.Length <= t.Start);
+        void Take(Group m) { taken.Add((m.Index, m.Index + m.Length)); removed.Add(taken[^1]); }
+
+        if (codes.Any(c => c[0] == 'U') && AppRegex().Match(text) is { Success: true } app && IsBounded(app, text)) taken.Add((0, app.Length));
+
         string? clock = null;
-        if (FirstPax(freeText) is { } p) { pax = p.Count; removals.Add((p.Start, p.End)); }
-        if (FirstTimestamp(freeText) is { } t && IsAcceptedClock(t.Digits)) { clock = t.Digits; removals.Add((t.Start, t.End)); }
-        if (codes.Contains(EtaCode) && LeadingEta(freeText) is { } e) { eta = e.Minutes; removals.Add((e.Start, e.End)); }
-        var text = freeText;
-        foreach (var (start, end) in removals.OrderByDescending(r => r.Start)) text = text.Remove(start, end - start);
-        var collapsed = string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        return new Extraction(pax, clock, eta, collapsed.Length == 0 ? null : collapsed);
-    }
+        for (var m = TimeRegex().Match(text); m.Success; m = m.NextMatch())
+            if (IsBounded(m, text) && Free(m))
+            {
+                clock = m.Groups[1].Value.PadLeft(2, '0') + m.Groups[2].Value;
+                Take(m);
+                break;
+            }
 
-    private static bool IsAsciiDigit(char c) => c is >= '0' and <= '9';
-
-    private static bool IsCodeToken(string token) =>
-        token.Length == 3 && token[0] is >= 'A' and <= 'Z' && IsAsciiDigit(token[1]) && IsAsciiDigit(token[2]);
-
-    private static (int Count, int Start, int End)? FirstPax(string text)
-    {
-        var i = 0;
-        while (i < text.Length)
+        int? pax = null;
+        for (var m = PaxRegex().Match(text); m.Success; m = m.NextMatch())
         {
-            if (!IsAsciiDigit(text[i])) { i++; continue; }
-            var start = i;
-            while (i < text.Length && IsAsciiDigit(text[i])) i++;
-            if (string.CompareOrdinal(text, i, PaxSuffix, 0, PaxSuffix.Length) != 0) continue;
-            if (!int.TryParse(text.AsSpan(start, i - start), out var count)) return null;
-            return (count, start, i + PaxSuffix.Length);
+            var digits = text[m.Index..(m.Groups[1].Index + m.Groups[1].Length)];
+            if (!IsBounded(m, text) || !Free(m) || IsFraction(m.Index, text) || IsClockMinutes(digits, m.Index, text)) continue;
+            if (int.TryParse(m.Groups[1].Value, out var count)) { pax = count; Take(m); }
+            break;
         }
-        return null;
+
+        int? eta = null;
+        if (codes.Contains(EtaCode) && Duration(text, Free) is { } d) { eta = d.Minutes; Take(d.Match); }
+
+        if (removed.Count == 0) return new Extraction(pax, clock, eta, string.IsNullOrWhiteSpace(text) ? null : text);
+        foreach (var (start, end) in removed.OrderByDescending(r => r.Start)) text = text.Remove(start, end - start);
+        var rest = string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim();
+        return new Extraction(pax, clock, eta, rest.Length == 0 ? null : rest);
     }
 
-    private static (string Digits, int Start, int End)? FirstTimestamp(string text)
+    private static (int Minutes, Match Match)? Duration(string text, Func<Group, bool> free)
     {
-        var search = 0;
-        while (search < text.Length && text.IndexOf('@', search) is var at && at >= 0)
+        (int Minutes, Match Match)? best = null;
+        foreach (var (regex, unit) in new[] { (HoursMinutesRegex(), 60), (HoursRegex(), 60), (MinutesRegex(), 1), (DaysRegex(), 1440) })
         {
-            var cursor = at + 1;
-            var count = 0;
-            while (cursor < text.Length && count < 4 && IsAsciiDigit(text[cursor])) { cursor++; count++; }
-            var atBoundary = cursor == text.Length || text[cursor] == ' ';
-            if (count == 4 && atBoundary) return (text.Substring(at + 1, 4), at, cursor);
-            search = at + 1;
+            var at = 0;
+            while (at <= text.Length && regex.Match(text, at) is { Success: true } m)
+            {
+                if (!IsBounded(m, text)) { at = m.Index + 1; continue; }
+                var number = m.Groups[1];
+                if (free(m) && !IsFraction(number.Index, text) && !IsClockMinutes(number.Value, number.Index, text)
+                    && long.TryParse(number.Value, out var count) && count <= int.MaxValue
+                    && (m.Groups.Count < 3 || int.TryParse(m.Groups[2].Value, out _))
+                    && count * unit + (m.Groups.Count < 3 ? 0 : int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)) is > 0 and <= int.MaxValue and var total)
+                {
+                    if (best is null || m.Index < best.Value.Match.Index) best = ((int)total, m);
+                    break;
+                }
+                at = m.Index + m.Length;
+            }
         }
-        return null;
+        if (best is not null) return best;
+        // A number alone at the start counts as minutes.
+        return BareDurationRegex().Match(text) is { Success: true } bare && free(bare) && !StartsFractionOrClock(bare.Length, text) && IsBounded(bare, text)
+            && !IsClockMinutes(bare.Groups[1].Value, bare.Groups[1].Index, text) && int.TryParse(bare.Groups[1].Value, out var minutes) && minutes > 0
+            ? (minutes, bare) : null;
     }
 
-    private static (int Minutes, int Start, int End)? LeadingEta(string text)
+    private static bool IsDigit(char c) => c is >= '0' and <= '9';
+
+    /// <summary>The number is what follows a decimal point ("1.5 h").</summary>
+    private static bool IsFraction(int start, string text) => start > 1 && text[start - 1] is '.' or ',' && start > 1 && IsDigit(text[start - 2]);
+
+    /// <summary>The number is the minutes of a time ("10:30 min").</summary>
+    private static bool IsClockMinutes(string digits, int start, string text)
     {
-        if (text.Length == 0 || !IsAsciiDigit(text[0])) return null;
-        var i = 0;
-        while (i < text.Length && IsAsciiDigit(text[i])) i++;
-        if (i < text.Length && text[i] != ' ') return null;
-        return int.TryParse(text.AsSpan(0, i), out var minutes) ? (minutes, 0, i) : null;
+        if (digits.Length != 2 || digits[0] is < '0' or > '5' || start < 2 || text[start - 1] != ':' || !IsDigit(text[start - 2])) return false;
+        var hour = start - 2;
+        if (hour > 0 && IsDigit(text[hour - 1])) hour--;
+        return (hour == 0 || !IsDigit(text[hour - 1])) && int.Parse(text.AsSpan(hour, start - 1 - hour), NumberStyles.None, CultureInfo.InvariantCulture) <= 23;
     }
 
-    private static bool IsAcceptedClock(string digits) =>
-        digits.Length == 4 && int.TryParse(digits[..2], out var h) && int.TryParse(digits[2..], out var m) && h <= 23 && m <= 59;
+    private static bool StartsFractionOrClock(int end, string text) =>
+        end + 1 < text.Length && (text[end] is '.' or ',' && IsDigit(text[end + 1])
+            || text[end] == ':' && end + 2 < text.Length && text[end + 1] is >= '0' and <= '5' && IsDigit(text[end + 2]));
+
+    private static bool IsBounded(Group m, string text) =>
+        (m.Index == 0 || IsBoundary(text[m.Index - 1])) && (m.Index + m.Length == text.Length || IsBoundary(text[m.Index + m.Length]));
+
+    private static bool IsBoundary(char c) => c is '\t' or '\n' or '\f' or '\r' or ' '
+        or '!' or '"' or '\'' or '(' or ')' or ',' or '.' or ':' or ';' or '?' or '[' or ']' or '{' or '}'
+        or '\u00A0' or '\u1680' or (>= '\u2000' and <= '\u200A') or '\u202F' or '\u205F' or '\u3000'
+        or '\u060C' or '\u061B' or '\u061F' or '\u06D4'
+        or '\u00AB' or '\u00BB' or '\u2013' or '\u2014' or (>= '\u2018' and <= '\u201D') or '\u2026'
+        or '\u3001' or '\u3002' or (>= '\u300C' and <= '\u3011')
+        or '\uFF01' or '\uFF08' or '\uFF09' or '\uFF0C' or '\uFF0E' or '\uFF1A' or '\uFF1B' or '\uFF1F';
 }
 
 /// <summary>
@@ -122,7 +177,6 @@ public static class MecpDecode
 public static class MecpCatalog
 {
     private const string EnglishStem = "en";
-    private const string EtaCode = "R03";
     private const string ShelterCode = "H07";
     private static readonly string[] Stems = ["en", "de", "es", "fr", "it", "nl", "pl", "pt"];
     private static readonly ConcurrentDictionary<string, LanguagePack?> Packs = new();
@@ -150,7 +204,7 @@ public static class MecpCatalog
         if ((pack.Severity.GetValueOrDefault(sevKey) ?? english.Severity.GetValueOrDefault(sevKey)) is { Length: > 0 } label) parts.Add(label);
         foreach (var code in message.Codes) parts.Add(Phrase(code, message, pack, english));
         if (message.PersonCount is { } count) parts.Add(L.Plural(count, "{0} person", "{0} people"));
-        if (message.TimestampHhmm is { } hhmm) parts.Add($"{hhmm[..2]}:{hhmm[2..]} UTC");
+        if (message.TimestampHhmm is { } hhmm) parts.Add($"{hhmm[..2]}:{hhmm[2..]}");
         if (message.DisplayTail is { } tail) parts.Add(tail);
         return parts.Count == 0 ? null : parts;
     }
@@ -159,12 +213,20 @@ public static class MecpCatalog
     {
         if ((pack.Codes.GetValueOrDefault(code) ?? english.Codes.GetValueOrDefault(code)) is { } template)
         {
-            if (code == EtaCode && message.Eta is { } eta && ReplaceBracket(template, inner => $"{eta} {inner}") is { } withEta) return withEta;
+            if (code == MecpDecode.EtaCode && message.Eta is { } eta && ReplaceBracket(template, _ => DurationText(eta)) is { } withEta) return withEta;
             if (code == ShelterCode && message.PersonCount is { } n && ReplaceBracket(template, _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } withCount) return withCount;
             return template;
         }
         return $"{code}: {pack.UnknownCode ?? english.UnknownCode ?? "Unknown code"}";
     }
+
+    /// <summary>"1 day, 2 hours, 30 minutes".</summary>
+    private static string DurationText(int minutes) => string.Join(", ", new[]
+    {
+        minutes >= 1440 ? L.Plural(minutes / 1440, "{0} day", "{0} days") : null,
+        minutes % 1440 >= 60 ? L.Plural(minutes % 1440 / 60, "{0} hour", "{0} hours") : null,
+        minutes % 60 > 0 ? L.Plural(minutes % 60, "{0} minute", "{0} minutes") : null,
+    }.Where(p => p is not null));
 
     private static string? ReplaceBracket(string template, Func<string, string> replacement)
     {

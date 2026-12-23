@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
+using MC1.Core.Data;
 using MC1.Core.Utilities;
 
 namespace MC1.Windows.Controls;
@@ -18,6 +19,11 @@ public sealed class MessageText : SelectableTextBlock
     public static readonly StyledProperty<ICommand?> LinkCommandProperty =
         AvaloniaProperty.Register<MessageText, ICommand?>(nameof(LinkCommand));
 
+    public static readonly StyledProperty<MessageSearchQuery?> FindProperty =
+        AvaloniaProperty.Register<MessageText, MessageSearchQuery?>(nameof(Find));
+
+    /// <summary>Marks these words (the chat is being searched).</summary>
+    public MessageSearchQuery? Find { get => GetValue(FindProperty); set => SetValue(FindProperty, value); }
     public IReadOnlyList<LinkDetector.Token>? Tokens { get => GetValue(TokensProperty); set => SetValue(TokensProperty, value); }
     public IBrush? LinkBrush { get => GetValue(LinkBrushProperty); set => SetValue(LinkBrushProperty, value); }
     public ICommand? LinkCommand { get => GetValue(LinkCommandProperty); set => SetValue(LinkCommandProperty, value); }
@@ -33,7 +39,7 @@ public sealed class MessageText : SelectableTextBlock
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == TokensProperty || change.Property == LinkBrushProperty) Rebuild();
+        if (change.Property == TokensProperty || change.Property == LinkBrushProperty || change.Property == FindProperty) Rebuild();
     }
 
     private void Rebuild()
@@ -66,10 +72,30 @@ public sealed class MessageText : SelectableTextBlock
                     _links.Add((pos, display.Length, t));
                     break;
             }
-            inlines.Add(run);
+            AddMarked(inlines, run, display);
             pos += display.Length;
         }
         Inlines = inlines;
+    }
+
+    private static readonly IBrush Mark = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#FFE066"));
+
+    /// <summary>Adds the run, cut where searched words start and end so those get a marker colour.</summary>
+    private void AddMarked(InlineCollection inlines, Run run, string text)
+    {
+        if (Find?.Highlights(text) is not { Count: > 0 } marks) { inlines.Add(run); return; }
+        void Add(int from, int to, bool marked)
+        {
+            if (to <= from) return;
+            var part = new Run(text[from..to]) { TextDecorations = run.TextDecorations };
+            if (run.IsSet(TextElement.FontWeightProperty)) part.FontWeight = run.FontWeight;
+            if (run.IsSet(TextElement.ForegroundProperty)) part.Foreground = run.Foreground;
+            if (marked) { part.Background = Mark; part.Foreground = Brushes.Black; }
+            inlines.Add(part);
+        }
+        var at = 0;
+        foreach (var (start, length) in marks) { Add(at, start, false); Add(start, start + length, true); at = start + length; }
+        Add(at, text.Length, false);
     }
 
     private LinkDetector.Token? LinkAt(Point p)

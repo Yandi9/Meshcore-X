@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:MC1.Windows.Localization"
+             xmlns:vm="using:MC1.Windows.ViewModels"
+             xmlns:ctl="using:MC1.Windows.Controls"
+             xmlns:conv="using:MC1.Windows.Converters"
+             x:Class="MC1.Windows.Views.PixelPaintView"
+             x:DataType="vm:PixelPaintViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="24,16" Spacing="12" MaxWidth="400">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto">
+        <RadioButton Grid.Column="0" Classes="tool" IsChecked="{Binding IsBrush}" ToolTip.Tip="{l:T 'Brush'}" AutomationProperties.Name="{l:T 'Brush'}">
+          <PathIcon Data="{StaticResource Icon.Brush}" />
+        </RadioButton>
+        <RadioButton Grid.Column="1" Classes="tool" IsChecked="{Binding IsFill}" ToolTip.Tip="{l:T 'Fill'}" AutomationProperties.Name="{l:T 'Fill'}">
+          <PathIcon Data="{StaticResource Icon.FormatColorFill}" />
+        </RadioButton>
+        <RadioButton Grid.Column="2" Classes="tool" IsChecked="{Binding IsEraser}" ToolTip.Tip="{l:T 'Eraser'}" AutomationProperties.Name="{l:T 'Eraser'}">
+          <PathIcon Data="{StaticResource Icon.Eraser}" />
+        </RadioButton>
+        <Button Grid.Column="4" Classes="icon" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" HotKey="Ctrl+Z" ToolTip.Tip="{l:T 'Undo'}">
+          <PathIcon Data="{StaticResource Icon.Undo}" />
+        </Button>
+        <Button Grid.Column="5" Classes="icon" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo}" HotKey="Ctrl+Y" ToolTip.Tip="{l:T 'Redo'}">
+          <PathIcon Data="{StaticResource Icon.Redo}" />
+        </Button>
+        <Button Grid.Column="6" Classes="icon" Command="{Binding ClearCommand}" IsEnabled="{Binding !IsBlank}" ToolTip.Tip="{l:T 'Clear drawing'}">
+          <PathIcon Data="{StaticResource Icon.TrashCanOutline}" />
+        </Button>
+      </Grid>
+      <Border BorderBrush="{DynamicResource App.Border}" BorderThickness="1" HorizontalAlignment="Center">
+        <ctl:PixelCanvas x:Name="Canvas" Width="384" Height="384" Draft="{Binding Draft}" ShowGrid="{Binding ShowGrid}" AutomationProperties.Name="{l:T 'Pixel canvas'}" />
+      </Border>
+      <ListBox ItemsSource="{Binding Colors}" SelectedItem="{Binding Color}" Classes="swatches" HorizontalAlignment="Center">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:PaintColor">
+            <Border Width="32" Height="32" CornerRadius="16" BorderThickness="1" BorderBrush="{DynamicResource App.Border}" ToolTip.Tip="{Binding Name}"
+                    AutomationProperties.Name="{Binding Name}" Background="{Binding Hex, Converter={x:Static conv:HexBrushConverter.Instance}}" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Grid ColumnDefinitions="*,Auto">
+        <CheckBox Content="{l:T 'Show grid'}" IsChecked="{Binding ShowGrid}" />
+        <TextBlock Grid.Column="1" Text="{Binding SizeText}" Classes="caption" Classes.error="{Binding IsTooLarge}" VerticalAlignment="Center" />
+      </Grid>
+      <ProgressBar Minimum="0" Maximum="1" Value="{Binding Fill}" Height="4" MinHeight="4" />
+      <TextBlock Text="{l:T 'Too large to send'}" Classes="error" IsVisible="{Binding IsTooLarge}" />
+      <TextBlock Text="{Binding Error}" Classes="error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <Button Classes="accent" HorizontalAlignment="Right" Command="{Binding SendCommand}" IsEnabled="{Binding CanSend}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <PathIcon Classes="small" Data="{StaticResource Icon.Send}" Foreground="White" />
+          <TextBlock Text="{l:T 'Send'}" />
+        </StackPanel>
+      </Button>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

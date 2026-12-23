@@ -62,6 +62,12 @@ public sealed class ContactRecord
     public string? DraftText { get; set; }
     /// <summary>The chat is pinned on this PC (separate from the radio's favourite flag).</summary>
     public bool IsPinned { get; set; }
+    /// <summary>On the Watchlist, with the firmware version it reported ("" when it can't report one).</summary>
+    public bool IsWatched { get; set; }
+    public string? WatchFirmware { get; set; }
+    /// <summary>When, and how, the last Watchlist refresh of this node failed.</summary>
+    public long? WatchFailedAt { get; set; }
+    public int WatchFailure { get; set; }
 
     public ContactType ContactType => Enum.IsDefined(typeof(ContactType), (byte)Type) ? (ContactType)(byte)Type : MeshCore.ContactType.Chat;
     public ContactFlags ContactFlags => (ContactFlags)(byte)Flags;
@@ -180,7 +186,12 @@ public sealed class MessageRecord
     public string? LinkPreviewTitle { get; set; }
     public byte[]? LinkPreviewImage { get; set; }
     public bool LinkPreviewFetched { get; set; }
+    /// <summary>The kind of channel data packet it was sent as (null: a text message).</summary>
+    public int? DataType { get; set; }
+    /// <summary>That packet's data, which tells its repeats and reactions apart.</summary>
+    public byte[]? DataPayload { get; set; }
 
+    public bool IsDatagram => DataPayload is not null;
     public bool IsOutgoing => Direction == (int)MessageDirection.Outgoing;
     public bool IsChannel => ChannelIndex is not null;
     public MessageStatus MessageStatus => (MessageStatus)Status;
@@ -239,6 +250,9 @@ public sealed class RxLogRecord
     public string? DecodedText { get; set; }
     public byte[]? TransportCode { get; set; }
     public string? RegionScope { get; set; }
+    /// <summary>A decrypted channel data packet's type and data.</summary>
+    public int? DataType { get; set; }
+    public byte[]? DataPayload { get; set; }
 
     public RouteType Route => (RouteType)RouteType;
     public PayloadType Payload => PayloadTypeExtensions.FromBits((byte)PayloadType);
@@ -285,8 +299,25 @@ public sealed class RoomMessageRecord
     public string? DedupKey { get; set; }
     public long? AckCode { get; set; }
     public int RetryAttempt { get; set; }
+    public string? ReactionSummary { get; set; }
     public MessageStatus MessageStatus => (MessageStatus)Status;
 }
+
+/// <summary>A reaction to a room post. Its author is known by the first 4 bytes of their key.</summary>
+public sealed class RoomReactionRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString();
+    public string MessageId { get; set; } = "";
+    public string SessionId { get; set; } = "";
+    public string Emoji { get; set; } = "";
+    public byte[] AuthorKeyPrefix { get; set; } = [];
+    public string AuthorName { get; set; } = "";
+    public string MessageHash { get; set; } = "";
+    public long ReceivedAt { get; set; } = Time.Now();
+    public bool IsOutgoing { get; set; }
+}
+
+public enum WatchFailure { None = 0, NoReply = 1, Other = 2 }
 
 /// <summary>A point-in-time status/telemetry capture of a remote node (for history charts).</summary>
 public sealed class NodeSnapshotRecord

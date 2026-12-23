@@ -11,7 +11,7 @@ public sealed record ReactionAdmission(string MessageId, string? Summary, bool I
 public sealed partial class AppDatabase
 {
     /// <summary>The newest schema this build knows (PRAGMA user_version).</summary>
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     /// <summary>Reactions counted in a message's summary (the most recent ones), like the iPhone app.</summary>
     public const int ReactionSummaryRowLimit = 100;
@@ -55,6 +55,28 @@ public sealed partial class AppDatabase
                     RuleLookIn INTEGER DEFAULT 0, RuleMatch INTEGER DEFAULT 0, DedupKey TEXT NOT NULL DEFAULT '');
                 CREATE INDEX IF NOT EXISTS IX_RecentlyBlocked_Arrived ON RecentlyBlocked(ArrivedAt);
                 CREATE UNIQUE INDEX IF NOT EXISTS IX_RecentlyBlocked_Dedup ON RecentlyBlocked(RadioId, ConversationKey, DedupKey);
+                """, transaction: tx);
+        });
+        if (version < 4) Step(c, 4, tx =>
+        {
+            // Pictures and tunes sent as channel data packets.
+            foreach (var table in new[] { "Messages", "RxLog" })
+            {
+                EnsureColumn(c, tx, table, "DataType", "INTEGER");
+                EnsureColumn(c, tx, table, "DataPayload", "BLOB");
+            }
+            EnsureColumn(c, tx, "Contacts", "IsWatched", "INTEGER DEFAULT 0");
+            EnsureColumn(c, tx, "Contacts", "WatchFirmware", "TEXT");
+            EnsureColumn(c, tx, "Contacts", "WatchFailedAt", "INTEGER");
+            EnsureColumn(c, tx, "Contacts", "WatchFailure", "INTEGER DEFAULT 0");
+            EnsureColumn(c, tx, "RoomMessages", "ReactionSummary", "TEXT");
+            c.Execute("""
+                CREATE TABLE IF NOT EXISTS RoomReactions(
+                    Id TEXT PRIMARY KEY, MessageId TEXT NOT NULL REFERENCES RoomMessages(Id) ON DELETE CASCADE, SessionId TEXT NOT NULL,
+                    Emoji TEXT NOT NULL, AuthorKeyPrefix BLOB NOT NULL, AuthorName TEXT NOT NULL DEFAULT '', MessageHash TEXT NOT NULL,
+                    ReceivedAt INTEGER DEFAULT 0, IsOutgoing INTEGER DEFAULT 0, UNIQUE(SessionId, MessageHash, AuthorKeyPrefix, Emoji));
+                CREATE INDEX IF NOT EXISTS IX_RoomReactions_Message ON RoomReactions(MessageId);
+                CREATE INDEX IF NOT EXISTS IX_Messages_Data ON Messages(RadioId, ChannelIndex, DataType) WHERE DataType IS NOT NULL;
                 """, transaction: tx);
         });
     }
@@ -171,5 +193,96 @@ public sealed partial class AppDatabase
         c.Execute("UPDATE Messages SET ReactionSummary=@stored WHERE Id=@MessageId", new { stored, r.MessageId }, tx);
         tx.Commit();
         return new ReactionAdmission(r.MessageId, stored, inserted);
+    }
+
+    // MARK: Room reactions
+
+    /// <summary>Saves a reaction to a room post (once per author and emoji) and updates the post's summary; null when the post is gone.</summary>
+    public ReactionAdmission? AdmitRoomReaction(RoomReactionRecord r)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        if (c.ExecuteScalar<long>("SELECT COUNT(*) FROM RoomMessages WHERE Id=@MessageId", r, tx) == 0) return null;
+        var inserted = c.Execute("""
+            INSERT OR IGNORE INTO RoomReactions(Id,MessageId,SessionId,Emoji,AuthorKeyPrefix,AuthorName,MessageHash,ReceivedAt,IsOutgoing)
+            VALUES(@Id,@MessageId,@SessionId,@Emoji,@AuthorKeyPrefix,@AuthorName,@MessageHash,@ReceivedAt,@IsOutgoing)
+            """, r, tx) > 0;
+        var rows = c.Query<RoomReactionRecord>("SELECT Emoji, ReceivedAt FROM RoomReactions WHERE MessageId=@MessageId ORDER BY ReceivedAt DESC LIMIT @limit",
+            new { r.MessageId, limit = ReactionSummaryRowLimit }, tx).ToList();
+        var summary = ReactionParser.BuildSummary(rows.Select(x => (x.Emoji, x.ReceivedAt)));
+        var stored = summary.Length == 0 ? null : summary;
+        c.Execute("UPDATE RoomMessages SET ReactionSummary=@stored WHERE Id=@MessageId", new { stored, r.MessageId }, tx);
+        tx.Commit();
+        return new ReactionAdmission(r.MessageId, stored, inserted);
+    }
+
+    public IReadOnlyList<RoomReactionRecord> GetRoomReactions(string messageId)
+    {
+        using var c = Open();
+        return c.Query<RoomReactionRecord>("SELECT * FROM RoomReactions WHERE MessageId=@messageId ORDER BY ReceivedAt", new { messageId }).ToList();
+    }
+
+    // MARK: Channel data packets
+
+    /// <summary>Messages sent or received as this very data packet, around the given time (Unix seconds), newest first.</summary>
+    public IReadOnlyList<MessageRecord> GetDatagramMessages(string radioId, int channelIndex, int dataType, byte[] payload, long around, int window)
+    {
+        using var c = Open();
+        return c.Query<MessageRecord>("""
+            SELECT * FROM Messages WHERE RadioId=@radioId AND ChannelIndex=@channelIndex AND DataType=@dataType AND DataPayload=@payload
+                AND Timestamp BETWEEN @from AND @to ORDER BY SortDate DESC
+            """, new { radioId, channelIndex, dataType, payload, from = around - window, to = around + window }).ToList();
+    }
+
+    /// <summary>Received packets with this data, oldest first (<paramref name="sinceMs"/>: received after).</summary>
+    public IReadOnlyList<RxLogRecord> GetRxLogDatagrams(string radioId, int channelIndex, int dataType, byte[] payload, long sinceMs)
+    {
+        using var c = Open();
+        return c.Query<RxLogRecord>("""
+            SELECT * FROM RxLog WHERE RadioId=@radioId AND ReceivedAt>=@sinceMs AND ChannelIndex=@channelIndex AND DataType=@dataType AND DataPayload=@payload
+            ORDER BY ReceivedAt
+            """, new { radioId, channelIndex, dataType, payload, sinceMs }).ToList();
+    }
+
+    /// <summary>What a message is sent as this time (a picture sent again gets a new number, so repeaters pass it on).</summary>
+    public void UpdateMessageContent(string id, string text, int? dataType, byte[]? dataPayload)
+    {
+        using var c = Open();
+        c.Execute("UPDATE Messages SET Text=@text, DataType=@dataType, DataPayload=@dataPayload WHERE Id=@id", new { id, text, dataType, dataPayload });
+    }
+
+    public void SetIncomingRoute(string id, int routeType, string? regionScope)
+    {
+        using var c = Open();
+        c.Execute("UPDATE Messages SET RouteType=@routeType, RegionScope=@regionScope WHERE Id=@id AND RouteType=-1", new { id, routeType, regionScope });
+    }
+
+    // MARK: Watchlist
+
+    public void SetWatched(string contactId, bool watched)
+    {
+        using var c = Open();
+        c.Execute("UPDATE Contacts SET IsWatched=@watched, WatchFailedAt=NULL, WatchFailure=0 WHERE Id=@contactId", new { contactId, watched });
+    }
+
+    public void SetWatchFirmware(string contactId, string version)
+    {
+        using var c = Open();
+        c.Execute("UPDATE Contacts SET WatchFirmware=@version WHERE Id=@contactId", new { contactId, version });
+    }
+
+    public void SetWatchFailure(string contactId, WatchFailure failure)
+    {
+        using var c = Open();
+        c.Execute("UPDATE Contacts SET WatchFailure=@f, WatchFailedAt=@at WHERE Id=@contactId",
+            new { contactId, f = (int)failure, at = failure == WatchFailure.None ? (long?)null : Time.Now() });
+    }
+
+    /// <summary>The newest snapshot of a node that holds a battery voltage.</summary>
+    public NodeSnapshotRecord? GetLatestBattery(string radioId, byte[] publicKey)
+    {
+        using var c = Open();
+        return c.QueryFirstOrDefault<NodeSnapshotRecord>(
+            "SELECT * FROM NodeSnapshots WHERE RadioId=@radioId AND PublicKey=@publicKey AND BatteryMv>0 ORDER BY CapturedAt DESC LIMIT 1", new { radioId, publicKey });
     }
 }

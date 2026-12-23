@@ -135,11 +135,12 @@ public class ProtocolPortTests
     }
 
     [Theory]
-    [InlineData((ushort)32767)]
-    [InlineData((ushort)32768)]
-    [InlineData((ushort)40000)]
-    [InlineData((ushort)65535)]
-    public void LppCurrentIsUnsignedMilliamps(ushort milliamps)
+    [InlineData((short)32767)]
+    [InlineData((short)0)]
+    [InlineData((short)-1)]
+    [InlineData((short)-1250)]
+    [InlineData((short)-32768)]
+    public void LppCurrentIsSignedMilliamps(short milliamps)
     {
         var reading = LppDecoder.Decode(new LppEncoder().AddCurrent(1, milliamps).Encode()).Single();
         Assert.Equal(1, reading.Channel);
@@ -182,9 +183,9 @@ public class ProtocolPortTests
     }
 
     [Theory]
-    [InlineData((byte)0xFF, 0, 165)]
-    [InlineData((byte)0x00, 0, 165)]
-    [InlineData((byte)0x07, 7, 164)]
+    [InlineData((byte)0xFF, 0, 163)]
+    [InlineData((byte)0x00, 0, 163)]
+    [InlineData((byte)0x07, 7, 163)]
     [InlineData((byte)0x44, 8, 163)]
     [InlineData((byte)0x83, 9, 162)]
     public void SendChannelDataEnforcesPayloadAndHostFrameBudgets(byte pathLength, int pathCount, int payloadCount)

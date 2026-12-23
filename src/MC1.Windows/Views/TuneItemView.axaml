@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:MC1.Windows.Localization"
+             xmlns:vm="using:MC1.Windows.ViewModels"
+             xmlns:ctl="using:MC1.Windows.Controls"
+             x:Class="MC1.Windows.Views.TuneItemView"
+             x:DataType="vm:TuneItemViewModel">
+  <StackPanel Spacing="4" Width="270">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Button Classes="tuneplay" Command="{Binding ToggleCommand}" IsEnabled="{Binding IsPlayable}" VerticalAlignment="Center"
+              ToolTip.Tip="{l:T 'Play or stop sequence'}" AutomationProperties.Name="{l:T 'Play or stop sequence'}">
+        <Panel>
+          <PathIcon Classes="small" Data="{StaticResource Icon.Play}" IsVisible="{Binding !IsPlaying}" />
+          <PathIcon Classes="small" Data="{StaticResource Icon.Stop}" IsVisible="{Binding IsPlaying}" />
+        </Panel>
+      </Button>
+      <ctl:TuneBars x:Name="Bars" Grid.Column="1" Height="30" Margin="10,0" Bars="{Binding Bars}" Progress="{Binding Progress}"
+                    AutomationProperties.Name="{l:T 'Sequence timeline'}" />
+      <ToggleButton Grid.Column="2" Classes="tuneloop" IsChecked="{Binding Loop}" ToolTip.Tip="{Binding LoopTip}" VerticalAlignment="Center"
+                    AutomationProperties.Name="{l:T 'Toggle loop'}">
+        <PathIcon Classes="small" Data="{StaticResource Icon.Repeat}" />
+      </ToggleButton>
+    </Grid>
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+      <TextBlock Grid.Column="1" Text="{Binding Info}" FontSize="12" Opacity="0.75" Margin="10,0,0,0" VerticalAlignment="Center" />
+    </Grid>
+    <TextBlock Text="{Binding Problem}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding Problem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+  </StackPanel>
+</UserControl>

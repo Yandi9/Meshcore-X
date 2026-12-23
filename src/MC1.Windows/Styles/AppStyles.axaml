@@ -321,6 +321,92 @@
     <Setter Property="CornerRadius" Value="6" />
   </Style>
 
+  <!-- Quick replies, variables, filters -->
+  <Style Selector="Button.pill">
+    <Setter Property="Background" Value="{DynamicResource App.Chip}" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="Button.row.action">
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <!-- Colour themes in Settings -->
+  <Style Selector="Button.themecard">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BorderBrush" Value="{DynamicResource App.Border}" />
+  </Style>
+  <Style Selector="Button.themecard.picked">
+    <Setter Property="BorderBrush" Value="{DynamicResource App.Accent}" />
+  </Style>
+  <!-- Pixel Paint -->
+  <Style Selector="RadioButton.tool">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Back" CornerRadius="8" Padding="9" Margin="0,0,4,0" Background="Transparent">
+          <ContentPresenter Content="{TemplateBinding Content}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.tool:pointerover /template/ Border#Back">
+    <Setter Property="Background" Value="{DynamicResource App.Hover}" />
+  </Style>
+  <Style Selector="RadioButton.tool:checked /template/ Border#Back">
+    <Setter Property="Background" Value="{DynamicResource App.Accent}" />
+  </Style>
+  <Style Selector="RadioButton.tool:checked PathIcon">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="ListBox.swatches">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBox.swatches ListBoxItem">
+    <Setter Property="Padding" Value="4" />
+    <Setter Property="CornerRadius" Value="22" />
+  </Style>
+  <Style Selector="ListBox.swatches ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource App.Accent}" />
+  </Style>
+  <!-- Tunes -->
+  <Style Selector="Button.tuneplay">
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="17" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="#22888888" />
+  </Style>
+  <Style Selector="ToggleButton.tuneloop">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="ToggleButton.tuneloop:checked">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="ToggleButton.tuneloop:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="#33888888" />
+  </Style>
+  <!-- The message a search is at -->
+  <Style Selector="Grid.messagerow.found Border.bubble">
+    <Setter Property="BorderBrush" Value="#F5B700" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+
   <!-- Chat bubbles -->
   <Style Selector="Border.bubble">
     <Setter Property="CornerRadius" Value="14" />

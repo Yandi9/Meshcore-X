@@ -9,6 +9,10 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Reference data of the MCOimg and meshseq formats, from MeshCore One's tests -->
+    <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/MC1.Core/MC1.Core.csproj" />
   </ItemGroup>
 </Project>

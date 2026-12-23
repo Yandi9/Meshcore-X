@@ -71,6 +71,72 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <!-- Watchlist: battery and firmware of chosen nodes at a glance -->
+          <Border DockPanel.Dock="Top" Classes="card" Margin="12,2,12,8" Padding="4,4" IsVisible="{Binding HasWatchlist}">
+            <StackPanel>
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <Button Classes="row" Padding="8,6" Click="WatchlistHeader_OnClick">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Classes="small" Data="{StaticResource Icon.EyeOutline}" />
+                    <TextBlock Text="{l:T 'Watchlist'}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding WatchlistProgress}" Classes="caption" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="1" Classes="icon" ToolTip.Tip="{l:T 'Stop'}" Command="{Binding StopWatchlistCommand}" IsVisible="{Binding IsRefreshingWatchlist}">
+                  <PathIcon Classes="small" Data="{StaticResource Icon.Stop}" />
+                </Button>
+                <Panel Grid.Column="2" IsVisible="{Binding !IsRefreshingWatchlist}">
+                  <Button Classes="icon" ToolTip.Tip="{l:T 'Refresh'}" Command="{Binding RefreshWatchlistCommand}" CommandParameter="all"
+                          IsEnabled="{Binding CanRefreshWatchlist}" IsVisible="{Binding !WatchlistHasFailures}">
+                    <PathIcon Classes="small" Data="{StaticResource Icon.Refresh}" />
+                  </Button>
+                  <Button Classes="icon" ToolTip.Tip="{l:T 'Refresh'}" IsEnabled="{Binding CanRefreshWatchlist}" IsVisible="{Binding WatchlistHasFailures}">
+                    <PathIcon Classes="small" Data="{StaticResource Icon.Refresh}" />
+                    <Button.Flyout>
+                      <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuItem Header="{Binding RefreshActiveText}" Command="{Binding RefreshWatchlistCommand}" CommandParameter="active" />
+                        <MenuItem Header="{Binding RetryFailedText}" Command="{Binding RefreshWatchlistCommand}" CommandParameter="failed" />
+                        <MenuItem Header="{Binding RefreshAllText}" Command="{Binding RefreshWatchlistCommand}" CommandParameter="all" />
+                      </MenuFlyout>
+                    </Button.Flyout>
+                  </Button>
+                </Panel>
+              </Grid>
+              <ScrollViewer MaxHeight="230" IsVisible="{Binding IsWatchlistOpen}">
+                <ItemsControl ItemsSource="{Binding Watchlist}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:WatchItem">
+                      <Button Classes="row" Padding="8,5" HorizontalContentAlignment="Stretch"
+                              Command="{Binding $parent[UserControl].((vm:ContactsViewModel)DataContext).OpenWatchedCommand}" CommandParameter="{Binding}">
+                        <Button.ContextMenu>
+                          <ContextMenu>
+                            <MenuItem Header="{l:T 'Remove from Watchlist'}" Command="{Binding $parent[UserControl].((vm:ContactsViewModel)DataContext).UnwatchCommand}" CommandParameter="{Binding}">
+                              <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.EyeMinus}" /></MenuItem.Icon>
+                            </MenuItem>
+                          </ContextMenu>
+                        </Button.ContextMenu>
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <ctl:Avatar Size="28" Emoji="{Binding Emoji}" IconKey="{Binding IconKey}" Color="{Binding Color}" />
+                          <StackPanel Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Detail}" Classes="caption" TextTrimming="CharacterEllipsis" Classes.error="{Binding HasFailed}" ToolTip.Tip="{Binding Detail}" />
+                            <ProgressBar IsIndeterminate="True" Height="2" MinHeight="2" Margin="0,2,0,0" IsVisible="{Binding IsBusy}" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding HasBattery}">
+                            <Panel>
+                              <PathIcon Classes="small" Data="{StaticResource Icon.Battery}" Foreground="{Binding BatteryColor, Converter={x:Static conv:HexBrushConverter.Instance}}" IsVisible="{Binding !IsLow}" />
+                              <PathIcon Classes="small" Data="{StaticResource Icon.BatteryAlert}" Foreground="{Binding BatteryColor, Converter={x:Static conv:HexBrushConverter.Instance}}" IsVisible="{Binding IsLow}" />
+                            </Panel>
+                            <TextBlock Text="{Binding Battery}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Border>
           <TextBlock DockPanel.Dock="Bottom" Classes="tertiary" Text="{Binding CountText}" Margin="16,6,16,10" IsVisible="{Binding IsContactList}" />
           <Panel>
           <ListBox Classes="plain" ItemsSource="{Binding Contacts}" SelectedItem="{Binding Selected}" IsVisible="{Binding IsContactList}">
@@ -96,6 +162,14 @@
                                 IsEnabled="{Binding $parent[UserControl].((vm:ContactsViewModel)DataContext).IsRadioReady}"
                                 Command="{Binding $parent[UserControl].((vm:ContactsViewModel)DataContext).ToggleFavoriteRowCommand}" CommandParameter="{Binding}">
                         <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.Star}" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{l:T 'Add to Watchlist'}" IsVisible="{Binding CanAddToWatchlist}"
+                                Command="{Binding $parent[UserControl].((vm:ContactsViewModel)DataContext).ToggleWatchedRowCommand}" CommandParameter="{Binding}">
+                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.EyePlus}" /></MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem Header="{l:T 'Remove from Watchlist'}" IsVisible="{Binding IsWatched}"
+                                Command="{Binding $parent[UserControl].((vm:ContactsViewModel)DataContext).ToggleWatchedRowCommand}" CommandParameter="{Binding}">
+                        <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.EyeMinus}" /></MenuItem.Icon>
                       </MenuItem>
                       <Separator />
                       <MenuItem Header="{l:T 'Remove contact…'}"

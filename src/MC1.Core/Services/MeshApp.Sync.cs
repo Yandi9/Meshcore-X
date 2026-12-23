@@ -51,6 +51,7 @@ public sealed partial class MeshApp
 
             SetSync(new SyncProgress("Contacts", 0, 0));
             await SyncContactsAsync(force: false, ct).ConfigureAwait(false);
+            await Remote.RestorePendingPathsAsync().ConfigureAwait(false);
 
             SetSync(new SyncProgress("Channels", 0, Capabilities?.MaxChannels ?? 0));
             try { await Channels.SyncAsync(ct).ConfigureAwait(false); }

@@ -22,6 +22,7 @@ public static class WindowsPlatform
         // Make the start-up sound and get it ready to play while the window opens.
         if (core.Settings.Current.StartupAnimation && core.Settings.Current.StartupSound)
             _ = Task.Run(() => WavPlayer.Prepare(Controls.StartupSound.Wav));
+        Audio.Output = new WaveOutput();
         SerialPortNames.Provider = ReadSerialPortNames;
         UnreadBadge.TaskbarOverlay = (window, count) =>
         {
@@ -60,7 +61,9 @@ public static class WindowsPlatform
             if (access != GeolocationAccessStatus.Allowed) return null;
             var locator = new Geolocator { DesiredAccuracy = PositionAccuracy.High };
             var pos = await locator.GetGeopositionAsync(TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(20));
-            return (pos.Coordinate.Point.Position.Latitude, pos.Coordinate.Point.Position.Longitude);
+            var point = pos.Coordinate.Point;
+            AppHost.PcAltitude = pos.Coordinate.AltitudeAccuracy is > 0 && point.AltitudeReferenceSystem != AltitudeReferenceSystem.Unspecified ? point.Position.Altitude : null;
+            return (point.Position.Latitude, point.Position.Longitude);
         }
         catch { return null; }
     }

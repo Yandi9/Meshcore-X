@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:MC1.Windows.Localization"
+             xmlns:vm="using:MC1.Windows.ViewModels"
+             xmlns:svc="using:MC1.Windows.Services"
+             x:Class="MC1.Windows.Views.MessageActionsView"
+             x:DataType="vm:MessageActionsViewModel">
+  <StackPanel Spacing="4" MinWidth="270" MaxWidth="352">
+    <!-- Reactions -->
+    <DockPanel IsVisible="{Binding ShowReactions}">
+      <Button DockPanel.Dock="Right" Classes="emoji" Command="{Binding MoreEmojiCommand}" ToolTip.Tip="{l:T 'More emoji'}">
+        <PathIcon Data="{StaticResource Icon.Plus}" />
+      </Button>
+      <ItemsControl ItemsSource="{Binding Emoji}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <Button Classes="emoji" Content="{Binding}" Command="{Binding $parent[UserControl].((vm:MessageActionsViewModel)DataContext).ReactCommand}" CommandParameter="{Binding}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </DockPanel>
+    <ContentControl x:Name="AllEmoji" IsVisible="{Binding ShowAllEmoji}" />
+
+    <StackPanel IsVisible="{Binding ShowActions}" Spacing="0">
+      <!-- Quick replies -->
+      <StackPanel IsVisible="{Binding HasQuickReplies}" Margin="2,4,2,2">
+        <ItemsControl ItemsSource="{Binding QuickReplies}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Button Classes="pill" Margin="0,0,6,6" MaxWidth="330" Command="{Binding $parent[UserControl].((vm:MessageActionsViewModel)DataContext).UseQuickReplyCommand}" CommandParameter="{Binding}"
+                      ToolTip.Tip="{l:T 'Put this reply in the message box'}">
+                <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Classes="link" FontSize="12" Content="{l:T 'Customize quick replies…'}" Command="{Binding CustomizeCommand}" Margin="4,0,0,4" />
+      </StackPanel>
+      <Separator Margin="0,2" IsVisible="{Binding ShowReactions}" />
+      <Button Classes="row action" Command="{Binding ReplyCommand}" IsVisible="{Binding CanReply}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.Reply}" /><TextBlock Text="{l:T 'Reply'}" /></StackPanel>
+      </Button>
+      <Button Classes="row action" Command="{Binding CopyCommand}" IsVisible="{Binding CanCopy}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.ContentCopy}" /><TextBlock Text="{l:T 'Copy text'}" /></StackPanel>
+      </Button>
+      <Button Classes="row action" Command="{Binding CopyCommand}" IsVisible="{Binding !CanCopy}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.ContentCopy}" /><TextBlock Text="{l:T 'Copy picture as text'}" /></StackPanel>
+      </Button>
+      <Button Classes="row action" Command="{Binding MentionCommand}" IsVisible="{Binding CanMention}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.At}" /><TextBlock Text="{l:T 'Mention sender'}" /></StackPanel>
+      </Button>
+      <Button Classes="row action" Command="{Binding ResendCommand}" IsVisible="{Binding CanResend}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.Refresh}" /><TextBlock Text="{l:T 'Send again'}" /></StackPanel>
+      </Button>
+      <Button Classes="row action" Command="{Binding DetailsCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.InformationOutline}" /><TextBlock Text="{l:T 'Details (path, repeats, SNR)'}" /></StackPanel>
+      </Button>
+      <Separator Margin="0,2" />
+      <Button Classes="row action" Command="{Binding BlockCommand}" IsVisible="{Binding CanBlock}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.Cancel}" /><TextBlock Text="{l:T 'Block sender'}" /></StackPanel>
+      </Button>
+      <Button Classes="row action danger" Command="{Binding DeleteCommand}" IsVisible="{Binding CanDelete}">
+        <StackPanel Orientation="Horizontal" Spacing="12"><PathIcon Classes="small" Data="{StaticResource Icon.DeleteOutline}" Foreground="{DynamicResource App.Danger}" /><TextBlock Text="{l:T 'Delete'}" /></StackPanel>
+      </Button>
+    </StackPanel>
+  </StackPanel>
+</UserControl>

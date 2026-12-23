@@ -413,7 +413,7 @@ public sealed partial class MeshCoreSession
         SendSimpleCommandAsync(PacketBuilder.SendChannelMessage(channel, text, timestamp), ct);
 
     /// <summary>Sends a binary channel datagram (firmware v11+).</summary>
-    /// <exception cref="MeshCoreException"><see cref="MeshCoreErrorKind.InvalidInput"/> when the payload exceeds 165 bytes or the
+    /// <exception cref="MeshCoreException"><see cref="MeshCoreErrorKind.InvalidInput"/> when the payload exceeds 163 bytes or the
     /// remaining 176-byte host-frame budget (see <see cref="PacketBuilder.ChannelDataPayloadLimit"/>).</exception>
     public async Task SendChannelDataAsync(byte channelIndex, ushort dataType, byte[] payload, byte pathLength = PacketBuilder.FloodPathSentinel,
         byte[]? pathBytes = null, CancellationToken ct = default)

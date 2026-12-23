@@ -7,24 +7,6 @@
              xmlns:svc="using:MC1.Windows.Services"
              x:Class="MC1.Windows.Views.ConversationView"
              x:DataType="vm:ConversationViewModel">
-  <UserControl.Resources>
-    <!-- Emoji grid used for reactions (sends ReactCommand on the message) -->
-    <DataTemplate x:Key="EmojiGroupTemplate" x:DataType="svc:EmojiGroup">
-      <StackPanel Spacing="2">
-        <TextBlock Classes="caption" Text="{Binding Name}" Margin="4,6,0,2" />
-        <ItemsControl ItemsSource="{Binding Emoji}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><WrapPanel Width="330" /></ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="x:String">
-              <Button Classes="emoji" Content="{Binding}" Click="EmojiButton_OnClick" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </StackPanel>
-    </DataTemplate>
-  </UserControl.Resources>
 
   <Panel>
     <!-- Chat background: one surface behind the header, the messages and the composer, so the name bar blends in -->
@@ -45,6 +27,9 @@
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
           <Button Classes="accent" Content="{l:T 'Sign in'}" Margin="0,0,6,0" IsVisible="{Binding IsRoom}" IsEnabled="{Binding !IsRoomSignedIn}"
                   Command="{Binding SignInToRoomCommand}" />
+          <Button Classes="icon" ToolTip.Tip="{l:T 'Search in this chat (Ctrl+F)'}" Command="{Binding OpenSearchCommand}">
+            <PathIcon Data="{StaticResource Icon.Magnify}" />
+          </Button>
           <Button Classes="icon" ToolTip.Tip="{l:T 'Background &amp; colours'}" Command="{Binding CustomizeAppearanceCommand}">
             <PathIcon Data="{StaticResource Icon.PaletteOutline}" />
           </Button>
@@ -76,6 +61,50 @@
           </Button>
         </StackPanel>
       </Grid>
+    </Border>
+
+    <!-- Search in this chat -->
+    <Border DockPanel.Dock="Top" Classes="card" Padding="8,6" Margin="16,2,16,4" IsVisible="{Binding IsSearching}">
+      <StackPanel>
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+          <TextBox x:Name="SearchBox" Text="{Binding SearchText}" Watermark="{Binding SearchPrompt}">
+            <TextBox.InnerLeftContent>
+              <PathIcon Classes="small" Data="{StaticResource Icon.Magnify}" Margin="8,0,0,0" Foreground="{DynamicResource App.TextTertiary}" />
+            </TextBox.InnerLeftContent>
+          </TextBox>
+          <TextBlock Grid.Column="1" Text="{Binding SearchStatus}" Classes="caption" VerticalAlignment="Center" Margin="10,0,6,0" />
+          <Button Grid.Column="2" Classes="icon" Command="{Binding OlderMatchCommand}" IsEnabled="{Binding CanGoOlder}" ToolTip.Tip="{l:T 'Older match'}">
+            <PathIcon Classes="small" Data="{StaticResource Icon.ChevronUp}" />
+          </Button>
+          <Button Grid.Column="3" Classes="icon" Command="{Binding NewerMatchCommand}" IsEnabled="{Binding CanGoNewer}" ToolTip.Tip="{l:T 'Newer match'}">
+            <PathIcon Classes="small" Data="{StaticResource Icon.ChevronDown}" />
+          </Button>
+          <Button Grid.Column="4" Classes="icon" Command="{Binding ToggleSearchResultsCommand}" IsEnabled="{Binding HasMatches}" ToolTip.Tip="{l:T 'Show results list'}">
+            <PathIcon Classes="small" Data="{StaticResource Icon.FormatListBulleted}" />
+          </Button>
+          <Button Grid.Column="5" Classes="icon" Command="{Binding CloseSearchCommand}" ToolTip.Tip="{l:T 'Close search'}">
+            <PathIcon Classes="small" Data="{StaticResource Icon.Close}" />
+          </Button>
+        </Grid>
+        <ScrollViewer MaxHeight="280" IsVisible="{Binding ShowSearchResults}" Margin="0,6,0,0">
+          <ItemsControl ItemsSource="{Binding SearchResults}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MessageHitItem">
+                <Button Classes="row" HorizontalContentAlignment="Stretch" Command="{Binding $parent[UserControl].((vm:ConversationViewModel)DataContext).OpenHitCommand}" CommandParameter="{Binding}">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Sender}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Text="{Binding TimeText}" Classes="tertiary" />
+                    <ctl:MarkedText Grid.ColumnSpan="2" Margin="0,18,0,0" Value="{Binding Snippet}" Find="{Binding Query}" FontSize="13" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
     </Border>
 
     <!-- Banner -->
@@ -122,7 +151,7 @@
         </Border>
         <Grid ColumnDefinitions="Auto,*,Auto">
           <!-- "+" : emoji or a picture through MeshPic -->
-          <Button x:Name="PlusButton" Classes="composerplus" VerticalAlignment="Bottom" Margin="0,0,8,2" ToolTip.Tip="{l:T 'Emoji, picture, location or contact'}" IsEnabled="{Binding CanPost}">
+          <Button x:Name="PlusButton" Classes="composerplus" VerticalAlignment="Bottom" Margin="0,0,8,2" ToolTip.Tip="{l:T 'Emoji, quick message, drawing, picture, location or contact'}" IsEnabled="{Binding CanPost}">
             <PathIcon Data="{StaticResource Icon.Plus}" />
             <Button.Flyout>
               <Flyout Placement="TopEdgeAlignedLeft" Opening="PlusFlyout_OnOpening">
@@ -134,6 +163,24 @@
                         <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{l:T 'Emoji'}" FontWeight="SemiBold" />
                           <TextBlock Text="{l:T 'Insert an emoji'}" Classes="caption" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Grid>
+                    </Button>
+                    <Button Classes="row plusoption" Click="ShowQuickMessages_OnClick">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <Border Classes="plusicon"><PathIcon Data="{StaticResource Icon.MessageFlash}" /></Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{l:T 'Quick messages'}" FontWeight="SemiBold" />
+                          <TextBlock Text="{l:T 'Your own ready-made texts'}" Classes="caption" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Grid>
+                    </Button>
+                    <Button Classes="row plusoption" Click="DrawPicture_OnClick">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <Border Classes="plusicon"><PathIcon Data="{StaticResource Icon.Draw}" /></Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{l:T 'Pixel Paint'}" FontWeight="SemiBold" />
+                          <TextBlock Text="{l:T 'Draw a small picture, sent over the mesh'}" Classes="caption" TextWrapping="Wrap" />
                         </StackPanel>
                       </Grid>
                     </Button>
@@ -176,6 +223,31 @@
                     </Button>
                     <TextBlock x:Name="PlusStatus" Classes="caption" TextWrapping="Wrap" Margin="8,4" IsVisible="False" />
                   </StackPanel>
+                  <DockPanel x:Name="QuickPanel" IsVisible="False" Width="330">
+                    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,4">
+                      <Button Classes="icon" Click="BackToPlusMenu_OnClick" ToolTip.Tip="{l:T 'Back'}">
+                        <PathIcon Classes="small" Data="{StaticResource Icon.ArrowLeft}" />
+                      </Button>
+                      <TextBlock Grid.Column="1" Text="{l:T 'Quick messages'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0" />
+                      <Button Grid.Column="2" Classes="link" Content="{l:T 'Manage'}" Click="ManageQuick_OnClick" Margin="0,0,6,0" />
+                    </Grid>
+                    <TextBox x:Name="QuickSearch" DockPanel.Dock="Top" Watermark="{l:T 'Search quick messages'}" Margin="0,0,0,6" TextChanged="QuickSearch_OnTextChanged" />
+                    <TextBlock x:Name="QuickEmpty" DockPanel.Dock="Top" Classes="caption" Margin="8" TextWrapping="Wrap" IsVisible="False" />
+                    <ScrollViewer MaxHeight="320">
+                      <ItemsControl x:Name="QuickList">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:QuickMessageItem">
+                            <Button Classes="row plusoption" Click="QuickMessage_OnClick" IsEnabled="{Binding IsUsable}">
+                              <StackPanel>
+                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Problem}" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !IsUsable}" />
+                              </StackPanel>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </DockPanel>
                   <DockPanel x:Name="ContactPanel" IsVisible="False" Width="330">
                     <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" Margin="0,0,0,4">
                       <Button Classes="icon" Click="BackToPlusMenu_OnClick" ToolTip.Tip="{l:T 'Back'}">
@@ -241,7 +313,24 @@
               </Flyout>
             </Button.Flyout>
           </Button>
-          <TextBox x:Name="Composer" Grid.Column="1" Classes="composer" Text="{Binding Draft}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="150" MinHeight="40"
+          <!-- A picture or tune in the message box shows as what it is -->
+          <Border Grid.Column="1" Classes="card" CornerRadius="14" Padding="12,10" IsVisible="{Binding IsRich}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border CornerRadius="6" ClipToBounds="True" Margin="0,0,12,0" IsVisible="{Binding RichPicture, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <ctl:PictureView Picture="{Binding RichPicture}" LongestSide="96" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding RichTitle}" FontWeight="SemiBold" />
+                <ContentControl Content="{Binding RichTune}" HorizontalAlignment="Left" IsVisible="{Binding RichTune, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <TextBlock Text="{Binding RichBudget}" Classes="caption" />
+                <TextBlock Text="{Binding RichProblem}" Classes="error" FontSize="12" IsVisible="{Binding HasRichProblem}" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="icon" VerticalAlignment="Top" Command="{Binding ClearRichCommand}" ToolTip.Tip="{l:T 'Remove'}">
+                <PathIcon Classes="small" Data="{StaticResource Icon.Close}" />
+              </Button>
+            </Grid>
+          </Border>
+          <TextBox x:Name="Composer" Grid.Column="1" Classes="composer" IsVisible="{Binding !IsRich}" Text="{Binding Draft}" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="150" MinHeight="40"
                    Watermark="{l:T 'Message'}" IsEnabled="{Binding CanPost}" VerticalContentAlignment="Center" />
           <StackPanel Grid.Column="2" VerticalAlignment="Bottom" Margin="8,0,0,0" Spacing="2">
             <TextBlock Text="{Binding ByteCounter}" Classes="tertiary" HorizontalAlignment="Center" Classes.error="{Binding OverLimit}" />
@@ -274,36 +363,7 @@
                     </Border>
                     <Border Grid.Column="2" Classes="newline" Height="1" VerticalAlignment="Center" />
                   </Grid>
-                  <Grid x:Name="Row" Background="Transparent" ColumnDefinitions="*,Auto" HorizontalAlignment="{Binding IsOutgoing, Converter={x:Static conv:AlignConverter.Instance}}">
-                    <Grid.ContextMenu>
-                      <ContextMenu Opened="MessageMenu_OnOpened">
-                        <MenuItem Header="{l:T 'Reply'}" Command="{Binding Conversation.ReplyCommand}" CommandParameter="{Binding}" IsEnabled="{Binding Conversation.CanPost}">
-                          <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.Reply}" /></MenuItem.Icon>
-                        </MenuItem>
-                        <MenuItem Header="{l:T 'React'}" Tag="react" IsVisible="{Binding RoomRecord, Converter={x:Static ObjectConverters.IsNull}}">
-                          <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.EmoticonOutline}" /></MenuItem.Icon>
-                          <MenuItem Header="👍" />
-                        </MenuItem>
-                        <MenuItem Header="{l:T 'Copy text'}" Command="{Binding Conversation.CopyCommand}" CommandParameter="{Binding}">
-                          <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.ContentCopy}" /></MenuItem.Icon>
-                        </MenuItem>
-                        <MenuItem Header="{l:T 'Mention sender'}" Command="{Binding Conversation.MentionSenderCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanShowSender}" />
-                        <MenuItem Header="{l:T 'Send again'}" Command="{Binding Conversation.ResendCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanResend}">
-                          <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.Refresh}" /></MenuItem.Icon>
-                        </MenuItem>
-                        <MenuItem Header="{l:T 'Details (path, repeats, SNR)'}" Command="{Binding Conversation.ShowDetailsCommand}" CommandParameter="{Binding}">
-                          <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.InformationOutline}" /></MenuItem.Icon>
-                        </MenuItem>
-                        <Separator />
-                        <MenuItem Header="{l:T 'Block sender'}" Command="{Binding Conversation.BlockSenderCommand}" CommandParameter="{Binding}" IsVisible="{Binding IsChannelIncoming}">
-                          <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.Cancel}" /></MenuItem.Icon>
-                        </MenuItem>
-                        <MenuItem Header="{l:T 'Delete'}" Command="{Binding Conversation.DeleteCommand}" CommandParameter="{Binding}">
-                          <MenuItem.Icon><PathIcon Classes="small" Data="{StaticResource Icon.DeleteOutline}" /></MenuItem.Icon>
-                        </MenuItem>
-                      </ContextMenu>
-                    </Grid.ContextMenu>
-
+                  <Grid x:Name="Row" Classes="messagerow" Classes.found="{Binding IsFound}" Background="Transparent" ContextRequested="Message_OnContextRequested" ColumnDefinitions="*,Auto" HorizontalAlignment="{Binding IsOutgoing, Converter={x:Static conv:AlignConverter.Instance}}">
                     <StackPanel Spacing="2" HorizontalAlignment="{Binding IsOutgoing, Converter={x:Static conv:AlignConverter.Instance}}">
                       <TextBlock Classes="sender" Text="{Binding SenderDisplay}" FontSize="12" FontWeight="SemiBold" Margin="10,6,0,0" HorizontalAlignment="Left"
                                  Foreground="{Binding SenderColor, Converter={x:Static conv:HexBrushConverter.Instance}}">
@@ -326,8 +386,14 @@
                               <TextBlock Text="{Binding QuoteText}" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" Opacity="0.85" />
                             </StackPanel>
                           </Border>
-                          <ctl:MessageText Tokens="{Binding Tokens}" LinkCommand="{Binding Conversation.OpenLinkCommand}" FontSize="14"
+                          <!-- One-packet picture -->
+                          <Border CornerRadius="8" ClipToBounds="True" HorizontalAlignment="Left" IsVisible="{Binding HasPicture}">
+                            <ctl:PictureView Picture="{Binding Picture}" AutomationProperties.Name="{l:T 'Pixel drawing'}" />
+                          </Border>
+                          <ctl:MessageText Tokens="{Binding Tokens}" Find="{Binding Conversation.ActiveQuery}" IsVisible="{Binding HasBody}" LinkCommand="{Binding Conversation.OpenLinkCommand}" FontSize="14"
                                            Classes.out="{Binding IsOutgoing}" />
+                          <!-- Tunes -->
+                          <ItemsControl ItemsSource="{Binding Tunes}" IsVisible="{Binding HasTunes}" />
                           <!-- MECP emergency message: the wire text under its reading -->
                           <TextBlock IsVisible="{Binding IsMecp}" Text="{Binding MecpDetail}" FontSize="11" Opacity="0.7" TextWrapping="Wrap" />
                           <!-- Inline image -->
@@ -403,32 +469,14 @@
                     <!-- Hover actions -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0" Spacing="0"
                                 IsVisible="{Binding #Row.IsPointerOver}">
-                      <Button Classes="icon" ToolTip.Tip="{l:T 'React'}" IsVisible="{Binding RoomRecord, Converter={x:Static ObjectConverters.IsNull}}">
+                      <Button Classes="icon" ToolTip.Tip="{l:T 'React'}" Click="ReactButton_OnClick" IsVisible="{Binding Conversation.CanPost}">
                         <PathIcon Classes="small" Data="{StaticResource Icon.EmoticonOutline}" />
-                        <Button.Flyout>
-                          <Flyout Placement="Top">
-                            <StackPanel Spacing="4">
-                              <ItemsControl ItemsSource="{Binding Conversation.QuickEmoji}">
-                                <ItemsControl.ItemsPanel>
-                                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                  <DataTemplate x:DataType="x:String">
-                                    <Button Classes="emoji" Content="{Binding}" Click="ReactEmoji_OnClick" />
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                              </ItemsControl>
-                              <Expander Header="{l:T 'More'}">
-                                <ScrollViewer MaxHeight="240" Width="350">
-                                  <ItemsControl ItemsSource="{x:Static svc:EmojiCatalog.Groups}" ItemTemplate="{StaticResource EmojiGroupTemplate}" />
-                                </ScrollViewer>
-                              </Expander>
-                            </StackPanel>
-                          </Flyout>
-                        </Button.Flyout>
                       </Button>
                       <Button Classes="icon" ToolTip.Tip="{l:T 'Reply'}" Command="{Binding Conversation.ReplyCommand}" CommandParameter="{Binding}">
                         <PathIcon Classes="small" Data="{StaticResource Icon.Reply}" />
+                      </Button>
+                      <Button Classes="icon" ToolTip.Tip="{l:T 'More'}" Click="MoreButton_OnClick">
+                        <PathIcon Classes="small" Data="{StaticResource Icon.DotsHorizontal}" />
                       </Button>
                     </StackPanel>
                   </Grid>
@@ -436,6 +484,7 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Button Classes="link" HorizontalAlignment="Center" Margin="0,10" Content="{l:T 'Load newer messages'}" IsVisible="{Binding IsHistory}" Command="{Binding LoadNewerCommand}" />
         </StackPanel>
       </ScrollViewer>
       <StackPanel Classes="emptystate" IsVisible="{Binding IsEmpty}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">

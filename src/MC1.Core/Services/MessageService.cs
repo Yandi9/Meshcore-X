@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using MC1.Core.Mcoimg;
+using MC1.Core.Meshseq;
 using MC1.Core.Models;
 using MC1.Core.Utilities;
 using MeshCore;
@@ -124,7 +126,7 @@ public sealed class MessageService
             else _app.Db.ClearContactUnread(contact.Id);
             var s = _app.Settings.Current;
             if (s.NotificationsEnabled && s.NotifyDirectMessages && !contact.IsMuted && !IsConversationOpen(DmKey(contact.Id)))
-                _app.Notifier.ShowMessage(contact.DisplayName, Mecp.MecpCatalog.DisplayText(text), DmKey(contact.Id), allowReply: true);
+                _app.Notifier.ShowMessage(contact.DisplayName, MessagePreview.Text(text), DmKey(contact.Id), allowReply: true);
         }
         _app.Notify(DataKind.Messages, DmKey(contact.Id), msg.Id);
         _app.Notify(DataKind.Conversations);
@@ -171,16 +173,70 @@ public sealed class MessageService
             DedupKey = dedup,
             ContainsSelfMention = mention,
         };
+        SaveIncomingChannel(msg, channel, mention);
+    }
+
+    private readonly DatagramRepeats _datagramRepeats = new();
+
+    /// <summary>A channel data packet: a picture or a tune (data of other apps isn't shown).</summary>
+    internal void IngestDatagram(ChannelDatagram d, bool fromInitialSync)
+    {
+        var radioId = _app.RequireRadioId();
+        if (ChannelAppData.Decode(d.DataType, d.Data) is not { } content)
+        {
+            _app.Log.Debug("Messages", $"Channel data of type 0x{d.DataType:X4} ({d.Data.Length} bytes) isn't a picture or tune");
+            return;
+        }
+        if (!_datagramRepeats.Admit(radioId, d, DateTime.UtcNow)) return;
+        var channel = _app.Db.GetChannel(radioId, d.ChannelIndex);
+        var sender = content.SenderName.Length == 0 ? null : content.SenderName;
+        var now = DateTimeOffset.UtcNow;
+        // Pictures don't say when they were sent.
+        var (ts, corrected) = content.SendTime is { } sent and > 0 ? CorrectTimestamp(sent, now) : (now.ToUnixTimeSeconds(), false);
+        var dedup = DeduplicationKey.ContentBased(null, d.ChannelIndex, sender, content.SendTime ?? now.ToUnixTimeMilliseconds(), content.Text);
+        if (_app.Db.GetMessageByDedup(radioId, dedup) is not null) return;
+        if (sender is not null && IsBlockedSender(radioId, sender)) return;
+        if (channel is not null && _app.TextRules.ShouldHide(TextRules.ChannelKind(channel), TextRules.ConversationKey(radioId, channel),
+                channel.DisplayName, MessagePreview.Text(content.Text), sender, false, dedup)) return;
+        var rx = _app.RxLog.LookupPathForDatagram(radioId, d.ChannelIndex, d.DataType, d.Data);
+        SaveIncomingChannel(new MessageRecord
+        {
+            RadioId = radioId,
+            ChannelIndex = d.ChannelIndex,
+            Text = content.Text,
+            Timestamp = ts,
+            SenderTimestamp = corrected ? content.SendTime : null,
+            TimestampCorrected = corrected,
+            SortDate = fromInitialSync && !corrected && content.SendTime is not null ? Math.Min(Time.Now(), ts * 1000) : Time.Now(),
+            Direction = (int)MessageDirection.Incoming,
+            Status = (int)MessageStatus.Delivered,
+            PathLength = rx?.PathLength ?? d.PathLength,
+            PathNodes = rx?.PathNodes,
+            RouteType = rx?.RouteType ?? -1,
+            RegionScope = rx?.RegionScope,
+            Snr = d.Snr,
+            SenderName = sender,
+            DedupKey = dedup,
+            DataType = d.DataType,
+            DataPayload = d.Data,
+        }, channel, mention: false);
+    }
+
+    private void SaveIncomingChannel(MessageRecord msg, ChannelRecord? channel, bool mention)
+    {
+        var radioId = msg.RadioId;
+        var idx = msg.ChannelIndex!.Value;
+        var key = ChannelKey(idx);
+        var sender = msg.SenderName;
         _app.Db.SaveMessage(msg);
-        ApplyPendingReactions(ChannelKey(m.ChannelIndex), msg, sender);
-        _app.Db.UpdateChannelLastMessage(radioId, m.ChannelIndex, Time.Now());
-        var key = ChannelKey(m.ChannelIndex);
-        if (!IsSeenOnArrival(key)) _app.Db.IncrementChannelUnread(radioId, m.ChannelIndex, mention);
+        ApplyPendingReactions(key, msg, sender);
+        _app.Db.UpdateChannelLastMessage(radioId, idx, Time.Now());
+        if (!IsSeenOnArrival(key)) _app.Db.IncrementChannelUnread(radioId, idx, mention);
         var s = _app.Settings.Current;
         var level = (NotificationLevel)(channel?.NotificationLevel ?? 0);
         if (channel is not null && s.NotificationsEnabled && s.NotifyChannelMessages && !IsConversationOpen(key) &&
             (level == NotificationLevel.All || (level == NotificationLevel.MentionsOnly && mention)))
-            _app.Notifier.ShowMessage($"{channel.DisplayName}", sender is null ? Mecp.MecpCatalog.DisplayText(text) : $"{sender}: {Mecp.MecpCatalog.DisplayText(text)}", key, allowReply: true);
+            _app.Notifier.ShowMessage($"{channel.DisplayName}", sender is null ? MessagePreview.Text(msg.Text) : $"{sender}: {MessagePreview.Text(msg.Text)}", key, allowReply: true);
         _app.Notify(DataKind.Messages, key, msg.Id);
         _app.Notify(DataKind.Conversations);
         UpdateBadge();
@@ -380,6 +436,7 @@ public sealed class MessageService
     {
         var m = _app.Db.GetMessage(messageId);
         if (m?.ContactId is null) return;
+        if (McoCodec.IsImageText(m.Text)) _app.Db.UpdateMessageContent(messageId, McoCodec.RefreshNonce(m.Text), null, null);
         _app.Db.UpdateMessageStatus(messageId, MessageStatus.Pending);
         Updated(messageId, DmKey(m.ContactId));
         _ = Task.Run(() => SendDirectLoopAsync(messageId, m.ContactId, preserveTimestamp: false, isResend: true));
@@ -631,9 +688,15 @@ public sealed class MessageService
 
     // MARK: Channels
 
+    /// <summary>Queues a channel message. A picture or tune goes out as channel data when the radio can send that.</summary>
     public MessageRecord QueueChannelMessage(int channelIndex, string text)
     {
-        if (text.Utf8Length() > MaxChannelMessageBytes) throw new MessageServiceException(L.F("Message is too long (max {0} bytes on channels).", MaxChannelMessageBytes));
+        if (ChannelDraft(text) is { } draft)
+        {
+            if (!draft.IsSendable) throw new MessageServiceException(DraftProblem(draft));
+            text = draft.Tune?.CanonicalText ?? (draft.AsData ? McoCodec.TextFromAppPayload(McoCodec.ChannelAppPayload(text)) : text.Trim());
+        }
+        else if (text.Utf8Length() > MaxChannelMessageBytes) throw new MessageServiceException(L.F("Message is too long (max {0} bytes on channels).", MaxChannelMessageBytes));
         var radioId = _app.RequireRadioId();
         var msg = new MessageRecord
         {
@@ -651,6 +714,33 @@ public sealed class MessageService
         _app.Notify(DataKind.Conversations);
         _ = Task.Run(() => SendChannelAsync(msg.Id, channelIndex, preserveTimestamp: true));
         return msg;
+    }
+
+    /// <summary>What the picture or tune in a channel's message box can be sent as (null: ordinary text).</summary>
+    public RichDraft? ChannelDraft(string text) => RichDraft.ForChannel(text, _app.SelfName, _app.Capabilities?.SupportsChannelData);
+
+    public static string DraftProblem(RichDraft d) => d.State switch
+    {
+        RichDraftState.TooLarge when d.IsTune => L.F("This tune is too large to send ({0} of {1} bytes).", d.Bytes, d.MaxBytes),
+        RichDraftState.TooLarge => L.F("This image is too large to send ({0} of {1} bytes).", d.Bytes, d.MaxBytes),
+        RichDraftState.NeedsFirmware when d.IsTune => L.T("This tune needs radio firmware 1.15 or later."),
+        RichDraftState.NeedsFirmware => L.T("This image needs radio firmware 1.15 or later."),
+        RichDraftState.Unsupported => L.T("Unsupported image format"),
+        RichDraftState.Damaged => L.T("Damaged image"),
+        _ => "",
+    };
+
+    /// <summary>The data packet a channel message is sent as; null for text.</summary>
+    private (ushort Type, byte[] Data)? DatagramFor(MessageRecord m, uint sendTime)
+    {
+        if (_app.Capabilities?.SupportsChannelData != true) return McoCodec.IsChannelDataText(m.Text)
+            ? throw new MessageServiceException(L.T("This image needs radio firmware 1.15 or later.")) : null;
+        var name = m.SenderName ?? _app.SelfName;
+        var (type, data) = McoCodec.IsImageText(m.Text) ? (ChannelAppData.PictureType, ChannelAppData.PicturePacket(m.Text, name))
+            : SeqCodec.IsTune(m.Text) && SeqCodec.RawPayload(m.Text) is { } tune ? (ChannelAppData.TuneType, ChannelAppData.TunePacket(tune, name, sendTime))
+            : (default, null!);
+        if (data is null) return null;
+        return data.Length <= ChannelAppData.MaxSendBytes ? (type, data) : throw new MessageServiceException(L.T("Message is too long."));
     }
 
     public void ResendChannel(string messageId)
@@ -683,9 +773,15 @@ public sealed class MessageService
             Updated(messageId, key);
             try
             {
+                // Repeaters drop a packet they've already passed on, so a picture sent again needs a new number.
+                if (isResend && McoCodec.IsImageText(msg.Text)) msg.Text = McoCodec.RefreshNonce(msg.Text);
+                var data = DatagramFor(msg, ts);
+                if (data is { } packet || isResend || msg.IsDatagram)
+                    _app.Db.UpdateMessageContent(messageId, msg.Text, data?.Type, data?.Data);
                 // The channel's region is set right before the message (also for retries and notification replies).
-                await _app.Channels.SendChannelScopedAsync(session, channelIndex,
-                    () => SendWithPoolBackoffAsync(() => session.SendChannelMessageAsync((byte)channelIndex, msg.Text, DateTimeOffset.FromUnixTimeSeconds(ts)))).ConfigureAwait(false);
+                await _app.Channels.SendChannelScopedAsync(session, channelIndex, () => SendWithPoolBackoffAsync(() => data is { } d
+                    ? session.SendChannelDataAsync((byte)channelIndex, d.Type, d.Data)
+                    : session.SendChannelMessageAsync((byte)channelIndex, msg.Text, DateTimeOffset.FromUnixTimeSeconds(ts)))).ConfigureAwait(false);
                 _app.Db.UpdateMessageStatus(messageId, MessageStatus.Sent);
                 if (isResend) _app.Db.IncrementSendCount(messageId);
             }
@@ -718,7 +814,7 @@ public sealed class MessageService
         if (target.ChannelIndex is { } idx)
         {
             var targetSender = target.IsOutgoing ? _app.SelfName : target.SenderName ?? "";
-            text = ReactionParser.BuildChannelReaction(emoji, targetSender, target.Text, target.WireTimestamp);
+            text = $"@[{targetSender}]{emoji}\n{ReactionParser.HashOf(target)}";
             var reaction = text;
             await _app.Channels.SendChannelScopedAsync(session, idx,
                 () => SendWithPoolBackoffAsync(() => session.SendChannelMessageAsync((byte)idx, reaction, DateTimeOffset.UtcNow))).ConfigureAwait(false);
@@ -738,20 +834,22 @@ public sealed class MessageService
                 RadioId = radioId,
                 Emoji = emoji,
                 SenderName = _app.SelfName,
-                MessageHash = ReactionParser.GenerateMessageHash(target.Text, target.WireTimestamp),
+                MessageHash = ReactionParser.HashOf(target),
                 RawText = text,
                 ContactId = target.ContactId,
                 ChannelIndex = target.ChannelIndex,
                 IsOutgoing = true,
             }) is not null)
             Updated(target.Id, target.ContactId is { } c2 ? DmKey(c2) : ChannelKey(target.ChannelIndex!.Value));
-        _app.Settings.Update(s =>
-        {
-            s.RecentEmoji.Remove(emoji);
-            s.RecentEmoji.Insert(0, emoji);
-            if (s.RecentEmoji.Count > 12) s.RecentEmoji.RemoveRange(12, s.RecentEmoji.Count - 12);
-        });
+        RememberEmoji(emoji);
     }
+
+    internal void RememberEmoji(string emoji) => _app.Settings.Update(s =>
+    {
+        s.RecentEmoji.Remove(emoji);
+        s.RecentEmoji.Insert(0, emoji);
+        if (s.RecentEmoji.Count > 12) s.RecentEmoji.RemoveRange(12, s.RecentEmoji.Count - 12);
+    });
 
     /// <summary>Saves a received reaction and its message's summary together; false if it was a repeat or the message is gone.</summary>
     private bool PersistReaction(ReactionRecord r, string key)
@@ -799,7 +897,7 @@ public sealed class MessageService
         _app.Db.GetDirectMessages(contactId, 200).Where(m => Math.Abs((long)m.WireTimestamp - anchor) <= ReactionWindowSeconds && !ReactionParser.IsReactionText(m.Text, true)).Reverse();
 
     private IEnumerable<MessageRecord> ChannelCandidates(string radioId, int idx, uint anchor) =>
-        _app.Db.GetChannelMessages(radioId, idx, 200).Where(m => Math.Abs((long)m.WireTimestamp - anchor) <= ReactionWindowSeconds && !ReactionParser.IsReactionText(m.Text, false)).Reverse();
+        _app.Db.GetChannelMessages(radioId, idx, 200).Where(m => !m.IsDatagram && Math.Abs((long)m.WireTimestamp - anchor) <= ReactionWindowSeconds && !ReactionParser.IsReactionText(m.Text, false)).Reverse();
 
     private bool HandleChannelReaction(string text, byte channelIndex, string? sender, string radioId)
     {
@@ -831,7 +929,7 @@ public sealed class MessageService
         if (ReactionParser.Parse(text) is not { } parsed) return false;
         var target = _app.Db.GetChannelMessages(radioId, channelIndex, 500).LastOrDefault(m =>
             string.Equals(CandidateSender(m), parsed.TargetSender, StringComparison.Ordinal) &&
-            ReactionParser.GenerateMessageHash(m.Text, m.WireTimestamp) == parsed.MessageHash);
+            ReactionParser.HashOf(m) == parsed.MessageHash);
         if (target is not null)
             PersistReaction(new ReactionRecord { MessageId = target.Id, RadioId = radioId, Emoji = parsed.Emoji, SenderName = senderName, MessageHash = parsed.MessageHash, RawText = text, ChannelIndex = channelIndex }, key);
         else
@@ -851,7 +949,7 @@ public sealed class MessageService
     private void ApplyPendingReactions(string key, MessageRecord msg, string? senderName)
     {
         List<(string Key, ParsedReaction? Channel, ParsedDmReaction? Dm, string Sender, string Raw, string RadioId, int? ChannelIndex, string? ContactId)> matches;
-        var hash = ReactionParser.GenerateMessageHash(msg.Text, msg.WireTimestamp);
+        var hash = ReactionParser.HashOf(msg);
         lock (_pendingReactions)
         {
             matches = _pendingReactions.Where(p => p.Key == key &&

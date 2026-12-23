@@ -171,6 +171,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (value.Page == Page.Radio) Radio.OnShown();
         if (value.Page == Page.Settings) Settings.OnShown();
         if (value.Page == Page.Tools && Tools.Current is ToolPage tp) tp.OnShown();
+        if (value.Page != Page.Tools) Tools.LiveMap.OnHidden();
     }
 
     public void Navigate(Page page) =>

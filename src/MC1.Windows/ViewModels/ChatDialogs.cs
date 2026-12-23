@@ -18,7 +18,8 @@ public sealed partial class MessageDetailsViewModel : ViewModelBase
 {
     public MessageDetailsViewModel(MessageItemViewModel m)
     {
-        Text = m.Text;
+        Text = m.HasPicture || m.HasTunes ? m.Summary : m.Text;
+        Picture = m.Picture;
         var rows = new List<DetailRow>();
         if (m.Record is { } r)
         {
@@ -32,10 +33,19 @@ public sealed partial class MessageDetailsViewModel : ViewModelBase
             if (r.Snr is { } snr) rows.Add(new("SNR", $"{snr:0.##} dB"));
             if (r.RouteType >= 0) rows.Add(new(L.T("Route"), ((RouteType)r.RouteType).DisplayName()));
             if (r.RegionScope is { } reg) rows.Add(new(L.T("Region"), reg));
+            else if (!r.IsOutgoing && r.RouteType == (int)RouteType.Flood) rows.Add(new(L.T("Region"), L.T("Unscoped")));
             if (r.PathLength != 0xFF && PathEncoding.Decode((byte)r.PathLength) is { } dec) rows.Add(new(L.T("Hops"), dec.HopCount.ToString()));
             if (r.IsOutgoing && r.ChannelIndex is not null) rows.Add(new(L.T("Heard repeats"), r.HeardRepeats.ToString()));
             if (r.SendCount > 1) rows.Add(new(L.T("Times sent"), r.SendCount.ToString()));
-            rows.Add(new(L.T("Bytes"), r.Text.Utf8Length().ToString()));
+            foreach (var t in m.Tunes.Select(t => t.Summary))
+            {
+                rows.Add(new(L.T("Duration"), t.DurationText));
+                rows.Add(new(L.T("Tempo"), L.F("{0} BPM, {1}", t.Bpm, t.Meter)));
+                rows.Add(new(L.T("Parts"), t.HasDrums ? L.Plural(t.VoiceCount, "{0} voice, drums", "{0} voices, drums") : L.Plural(t.VoiceCount, "{0} voice", "{0} voices")));
+                if (!string.IsNullOrWhiteSpace(t.Message)) rows.Add(new(L.T("Title"), t.Message));
+            }
+            if (m.HasPicture || m.HasTunes) rows.Add(new(L.T("Sent as"), r.IsDatagram ? L.T("Channel data") : L.T("Text message")));
+            rows.Add(new(L.T("Bytes"), (r.DataPayload?.Length ?? r.Text.Utf8Length()).ToString()));
             var hashSize = PathEncoding.Decode((byte)r.PathLength)?.HashSize ?? 1;
             if (r.PathNodes is { Length: > 0 } path)
                 foreach (var h in PathEncoding.HopHexes(path, hashSize))
@@ -56,6 +66,8 @@ public sealed partial class MessageDetailsViewModel : ViewModelBase
             rows.Add(new(L.T("Author key"), Convert.ToHexString(rm.AuthorKeyPrefix)));
             rows.Add(new(L.T("Posted"), DateTimeOffset.FromUnixTimeSeconds(rm.Timestamp).LocalDateTime.ToString("G")));
             if (rm.IsFromSelf) rows.Add(new(L.T("Status"), m.StatusText));
+            foreach (var rx in Core.Db.GetRoomReactions(rm.Id))
+                Reactions.Add(new DetailRow(rx.Emoji, rx.AuthorName + " · " + Formatters.Clock(Time.FromMs(rx.ReceivedAt))));
         }
         Rows = rows;
     }
@@ -63,6 +75,7 @@ public sealed partial class MessageDetailsViewModel : ViewModelBase
     private readonly byte[]? _path;
     private readonly int _hashSize;
     public string Text { get; }
+    public MC1.Core.Mcoimg.McoImageContent? Picture { get; }
     public IReadOnlyList<DetailRow> Rows { get; }
     public ObservableCollection<PathHopRow> Hops { get; } = new();
     public ObservableCollection<DetailRow> Repeats { get; } = new();

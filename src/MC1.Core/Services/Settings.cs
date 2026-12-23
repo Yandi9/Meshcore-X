@@ -36,6 +36,8 @@ public sealed class AppSettings
     /// <summary>The app's language ("es", "zh-Hans", …); null follows Windows' display language.</summary>
     public string? Language { get; set; }
     public string Theme { get; set; } = "System";
+    /// <summary>The app's colours ("MeshCore" or "Spruce"), for light and dark.</summary>
+    public string ColorTheme { get; set; } = "MeshCore";
     public string AccentColor { get; set; } = "#2F80ED";
     public double FontScale { get; set; } = 1.0;
     public bool CompactChatList { get; set; }
@@ -59,6 +61,9 @@ public sealed class AppSettings
     /// <summary>Word or phrase rules that hide incoming messages, and which chats they apply to.</summary>
     public TextRulesPreference TextRules { get; set; } = new();
 
+    /// <summary>Quick replies and quick messages.</summary>
+    public MC1.Core.Utilities.QuickReplySettings QuickReplies { get; set; } = new();
+
     // Notifications
     public bool NotificationsEnabled { get; set; } = true;
     public bool NotifyDirectMessages { get; set; } = true;
@@ -66,6 +71,8 @@ public sealed class AppSettings
     public bool NotifyRoomMessages { get; set; } = true;
     public bool NotifyNewContacts { get; set; } = true;
     public bool NotifyLowBattery { get; set; } = true;
+    /// <summary>The first warning's battery level in percent (5–30); a second one comes at 5 %, see <see cref="LowBatteryAlerts"/>.</summary>
+    public int LowBatteryThreshold { get; set; } = LowBatteryAlerts.Default;
     public bool NotificationSound { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
 
@@ -78,6 +85,8 @@ public sealed class AppSettings
     public bool MapShowRepeaters { get; set; } = true;
     public bool MapShowRooms { get; set; } = true;
     public bool MapShowDiscovered { get; set; } = true;
+    /// <summary>Show Maidenhead grid squares on maps.</summary>
+    public bool MapShowGrid { get; set; }
     /// <summary>The map's advanced filters (last heard, hops).</summary>
     public MC1.Core.Maps.MapAdvancedFilter MapFilter { get; set; } = new();
     /// <summary>An offline map download that hasn't finished (resumed after a restart unless the user paused it).</summary>
@@ -92,6 +101,10 @@ public sealed class AppSettings
     // Diagnostics
     public bool RxLogEnabled { get; set; } = true;
     public int RxLogMaxEntries { get; set; } = 3000;
+    public RxLogFilterSettings RxLogFilter { get; set; } = new();
+    /// <summary>Kinds of packets the Live Map leaves out (<see cref="MeshCore.PayloadType"/> values).</summary>
+    public List<int> LiveMapHiddenTypes { get; set; } = [];
+    public bool LiveMapSound { get; set; }
     public bool DebugLogging { get; set; }
 
     // Line of sight defaults

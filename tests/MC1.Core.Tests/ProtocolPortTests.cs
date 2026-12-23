@@ -200,7 +200,7 @@ public class ProtocolPortTests
     {
         var radio = new SimulatedRadio(chatter: false);
         var s = await StartAsync(radio);
-        await s.SendChannelMessageAsync(0, "hello region", DateTimeOffset.UtcNow, new ResolvedFloodScope.Scope(new FloodScope.Region("florida")));
+        await s.SendChannelMessageAsync(0, "hello region", DateTimeOffset.UtcNow, new ResolvedFloodScope.Scope(new FloodScope.Region("alps")));
         await s.SendChannelMessageAsync(0, "hello all", DateTimeOffset.UtcNow, new ResolvedFloodScope.Unscoped());
 
         var all = await s.EnsureContactsAsync();

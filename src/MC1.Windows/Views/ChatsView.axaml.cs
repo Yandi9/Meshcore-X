@@ -24,6 +24,8 @@ public partial class ChatsView : UserControl
         ConversationList.AddHandler(TappedEvent, (_, e) =>
         {
             if (DataContext is ChatsViewModel vm && (e.Source as Control)?.DataContext is ConversationListItem row) vm.ReopenActive(row.Key);
+            // Also when it's the one that is selected already.
+            else if (DataContext is ChatsViewModel chats && (e.Source as Control)?.DataContext is MessageHitItem hit) chats.OpenHit(hit);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 }

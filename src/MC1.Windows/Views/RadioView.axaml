@@ -186,21 +186,12 @@
         <TextBlock Classes="section" Text="{l:T 'TELEMETRY SHARING'}" />
         <Border Classes="group">
           <StackPanel>
-            <Grid ColumnDefinitions="200,*" Classes="setting">
-              <TextBlock Classes="label" Text="{l:T 'Battery &amp; status'}" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding TelemetryModes}" SelectedIndex="{Binding TelemetryBase}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
-            </Grid>
-            <Grid ColumnDefinitions="200,*" Classes="setting">
-              <TextBlock Classes="label" Text="{l:T 'Location'}" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding TelemetryModes}" SelectedIndex="{Binding TelemetryLocation}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
-            </Grid>
-            <Grid ColumnDefinitions="200,*" Classes="setting">
-              <TextBlock Classes="label" Text="{l:T 'Environment sensors'}" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding TelemetryModes}" SelectedIndex="{Binding TelemetryEnvironment}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
-            </Grid>
             <Grid ColumnDefinitions="*,Auto" Classes="setting">
-              <TextBlock Classes="hint" Text="{l:T '\'Trusted contacts only\' uses the per-contact sharing switches on each contact\'s page.'}" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Content="{l:T 'Save'}" Command="{Binding ApplyTelemetryCommand}" VerticalAlignment="Center" />
+              <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                <TextBlock Text="{l:T 'Who can request it'}" />
+                <TextBlock Classes="hint" Text="{Binding TelemetrySummary}" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="{l:T 'Sharing permissions…'}" Command="{Binding OpenSharingPermissionsCommand}" VerticalAlignment="Center" />
             </Grid>
             <Grid ColumnDefinitions="*,Auto" Classes="setting">
               <StackPanel VerticalAlignment="Center">

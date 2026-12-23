@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:MC1.Windows.Localization"
+             xmlns:vm="using:MC1.Windows.ViewModels"
+             x:Class="MC1.Windows.Views.QuickReplyEditorView"
+             x:DataType="vm:QuickReplyEditorViewModel">
+  <DockPanel Margin="20,16">
+    <Button DockPanel.Dock="Bottom" Classes="accent" HorizontalAlignment="Right" Margin="0,12,0,0" Content="{l:T 'Save'}" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" />
+    <ScrollViewer>
+      <StackPanel Spacing="8">
+        <TextBox x:Name="Input" Text="{Binding Text}" Watermark="{Binding Watermark}" TextWrapping="Wrap" MinHeight="70" MaxLength="300" />
+        <TextBlock Classes="hint" Text="{Binding Preview}" MinHeight="18" />
+        <TextBlock Classes="section" Text="{l:T 'INSERT VARIABLE'}" />
+        <ItemsControl ItemsSource="{Binding Variables}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:QuickReplyVariable">
+              <Button Classes="pill" Content="{Binding Name}" ToolTip.Tip="{Binding Placeholder}" Margin="0,0,6,6" Click="Variable_OnClick" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

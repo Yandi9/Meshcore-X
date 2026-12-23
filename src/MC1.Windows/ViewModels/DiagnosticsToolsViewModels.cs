@@ -5,19 +5,23 @@ using CommunityToolkit.Mvvm.Input;
 using MC1.Core.Models;
 using MC1.Core.Services;
 using MC1.Windows.Controls;
+using MC1.Windows.Services;
 using MeshCore;
 
 namespace MC1.Windows.ViewModels;
 
 // ───────────────────────────── RX log ─────────────────────────────
 
-public sealed class RxLogRow
+/// <summary>A packet in the list; with duplicates grouped, all the copies of it that were heard.</summary>
+public sealed partial class RxLogRow : ObservableObject
 {
-    public RxLogRow(RxLogRecord r)
+    /// <param name="nodes">Known nodes, to name who a packet is from and for.</param>
+    public RxLogRow(RxLogRecord r, MC1.Core.Maps.LiveMapNodes? nodes = null)
     {
         Record = r;
         Time = DateTimeOffset.FromUnixTimeMilliseconds(r.ReceivedAt).LocalDateTime.ToString(Formatters.Use24h ? "HH:mm:ss" : "h:mm:ss tt");
-        Type = r.Payload.DisplayName();
+        Type = PacketLook.Name(r.Payload);
+        _copies.Add(r);
         Route = r.Route.DisplayName();
         Hops = r.PathLength == 0xFF ? "–" : r.HopCount.ToString();
         Snr = r.Snr is { } s ? $"{s:0.#}" : "–";
@@ -25,12 +29,15 @@ public sealed class RxLogRow
         Region = r.RegionScope ?? (IsUnscoped(r.TransportCode) ? L.T("Unscoped") : null);
         Summary = r.Payload switch
         {
-            PayloadType.GroupText when r.Decrypt == DecryptStatus.Success => $"[{r.ChannelName}] {r.DecodedText}",
+            PayloadType.GroupText when r.Decrypt == DecryptStatus.Success => $"[{r.ChannelName}] {MC1.Core.Utilities.MessagePreview.Text(r.DecodedText ?? "")}",
             PayloadType.GroupText => r.ChannelName is not null ? L.F("[{0}] (couldn't decrypt)", r.ChannelName) : L.T("Channel message (unknown channel)"),
             PayloadType.TextMessage when r.Decrypt == DecryptStatus.Success => L.F("From {0}: {1}", r.FromContactName, r.DecodedText),
             PayloadType.TextMessage => L.T("Direct message (not for you)"),
-            PayloadType.Advert => r.FromContactName is { } n ? L.F("Advert from {0}", n) : L.T("Advert"),
+            PayloadType.GroupData when r.Decrypt == DecryptStatus.Success => $"[{r.ChannelName}] {(r.DecodedText is { Length: > 0 } t ? MC1.Core.Utilities.MessagePreview.Text(t) : L.T("Channel data"))}",
+            PayloadType.GroupData => L.T("Channel data (unknown channel)"),
+            PayloadType.Advert => (r.FromContactName ?? RxLogSearch.AdvertName(r)) is { } n ? L.F("Advert from {0}", n) : L.T("Advert"),
             PayloadType.Ack => L.T("Acknowledgement"),
+            PayloadType.Path or PayloadType.Request or PayloadType.Response when r.PacketPayload.Length >= 2 => $"{Who(r.PacketPayload[1])} → {Who(r.PacketPayload[0])}",
             PayloadType.Path => L.T("Path return"),
             PayloadType.Trace => L.T("Trace"),
             PayloadType.Request => L.T("Request"),
@@ -39,15 +46,25 @@ public sealed class RxLogRow
             PayloadType.Control => L.T("Control"),
             _ => L.Plural(r.RawPayload.Length, "{0} byte", "{0} bytes"),
         };
-        TypeColor = r.Payload switch
-        {
-            PayloadType.GroupText => "#2463EB",
-            PayloadType.TextMessage => "#7C3AED",
-            PayloadType.Advert => "#22A06B",
-            PayloadType.Ack => "#6B7280",
-            PayloadType.Trace or PayloadType.Path => "#F59E0B",
-            _ => "#0EA5E9",
-        };
+        TypeColor = PacketLook.Hex(r.Payload);
+        string Who(byte hash) => nodes?.NameOf([hash]) ?? $"{hash:X2}";
+    }
+
+    private readonly List<RxLogRecord> _copies = [];
+    /// <summary>Every time it was heard, first to last.</summary>
+    public IReadOnlyList<RxLogRecord> Copies => _copies;
+    public string CopiesText => _copies.Count > 1 ? $"×{_copies.Count}" : "";
+    public string CopiesTip => L.Plural(_copies.Count, "Received once", "Received {0} times");
+    public bool HasCopies => _copies.Count > 1;
+
+    /// <summary>The same packet was heard another time (another way through the mesh).</summary>
+    public void Add(RxLogRecord copy)
+    {
+        _copies.Add(copy);
+        _copies.Sort((a, b) => a.ReceivedAt.CompareTo(b.ReceivedAt));
+        OnPropertyChanged(nameof(CopiesText));
+        OnPropertyChanged(nameof(CopiesTip));
+        OnPropertyChanged(nameof(HasCopies));
     }
 
     /// <summary>
@@ -62,47 +79,125 @@ public sealed class RxLogRow
     public string TypeColor { get; }
     public string Route { get; }
     public string Hops { get; }
+    public string HopsText => Record.PathLength == 0xFF ? "" : L.Plural(Record.HopCount, "{0} hop", "{0} hops");
+    public string SnrText => Record.Snr is null ? "–" : $"{Snr} dB";
+    public string RssiText => Record.Rssi is null ? "" : $"{Rssi} dBm";
     public string Snr { get; }
     public string Rssi { get; }
     public string? Region { get; }
     public string Summary { get; }
 }
 
-public enum RxFilter { All, Messages, Channel, Direct, Adverts, Other }
+/// <summary>A kind of packet in the filter.</summary>
+public sealed partial class RxTypeChoice(PayloadType type, bool shown, Action changed) : ObservableObject
+{
+    public PayloadType Type { get; } = type;
+    public string Name => PacketLook.Name(Type);
+    public string Color => PacketLook.Hex(Type);
+    [ObservableProperty] private bool _isShown = shown;
+    partial void OnIsShownChanged(bool value) => changed();
+}
 
 public sealed partial class RxLogViewModel : ToolPage
 {
+    private const int Capacity = 2000;
     private readonly MainWindowViewModel _main;
-    private readonly List<RxLogRow> _all = new();
+    /// <summary>Newest first, whatever the filter.</summary>
+    private readonly List<RxLogRecord> _all = new();
     private readonly Debouncer _refilter;
+    private readonly RxLogFilterSettings _filter;
+    private RxLogSearch _query = new("", []);
+    private MC1.Core.Maps.LiveMapNodes _nodes = MC1.Core.Maps.LiveMapNodes.Empty;
+    private bool _batch;
 
     public RxLogViewModel(MainWindowViewModel main)
     {
         _main = main;
         _refilter = new Debouncer(TimeSpan.FromMilliseconds(150), ApplyFilter);
-        Action<MC1.Core.Models.RxLogRecord> onEntry = r => Ui(() =>
-        {
-            if (Paused) { PendingCount++; return; }
-            _all.Insert(0, new RxLogRow(r));
-            if (_all.Count > 2000) _all.RemoveAt(_all.Count - 1);
-            if (Matches(_all[0])) { Rows.Insert(0, _all[0]); if (Rows.Count > 2000) Rows.RemoveAt(Rows.Count - 1); }
-            CountText = L.Plural(_all.Count, "{0} packet", "{0} packets");
-        });
+        var saved = Core.Settings.Current.RxLogFilter;
+        _filter = new RxLogFilterSettings { Route = saved.Route, Decrypt = saved.Decrypt, HiddenTypes = [.. saved.HiddenTypes], GroupDuplicates = saved.GroupDuplicates };
+        _route = (int)_filter.Route;
+        _decrypt = (int)_filter.Decrypt;
+        _groupDuplicates = _filter.GroupDuplicates;
+        Types = PacketLook.All.Select(t => new RxTypeChoice(t, !_filter.HiddenTypes.Contains((int)t), FilterChanged)).ToList();
+        IsFiltered = _filter.HidesPackets();
+        Action<MC1.Core.Models.RxLogRecord> onEntry = r => Ui(() => Add(r));
         Core.RxLog.EntryAdded += onEntry;
         Track(() => Core.RxLog.EntryAdded -= onEntry);
     }
 
     public ObservableCollection<RxLogRow> Rows { get; } = new();
-    public IReadOnlyList<RxFilter> Filters { get; } = Enum.GetValues<RxFilter>();
+    public IReadOnlyList<RxTypeChoice> Types { get; }
+    public IReadOnlyList<string> Routes { get; } = [L.T("All"), L.T("Flood only"), L.T("Direct only")];
+    public IReadOnlyList<string> DecryptStates { get; } = [L.T("All"), L.T("Decrypted"), L.T("Failed")];
 
-    [ObservableProperty] private RxFilter _filter;
+    [ObservableProperty] private int _route;
+    [ObservableProperty] private int _decrypt;
+    [ObservableProperty] private bool _groupDuplicates;
+    /// <summary>Some packets are hidden by the filter.</summary>
+    [ObservableProperty] private bool _isFiltered;
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private bool _paused;
+    /// <summary>Packets that came in while the list stands still.</summary>
     [ObservableProperty] private int _pendingCount;
     [ObservableProperty] private RxLogRow? _selected;
     [ObservableProperty] private string _countText = "";
     [ObservableProperty] private string _detailText = "";
     [ObservableProperty] private bool _loggingEnabled;
+    [ObservableProperty] private string? _emptyTitle;
+    [ObservableProperty] private string? _emptyHint;
+    public string PendingText => L.F("{0} new", PendingCount);
+    partial void OnPendingCountChanged(int value) => OnPropertyChanged(nameof(PendingText));
+
+    /// <summary>The list stands still while it's scrolled down (told by the view), so what is being read doesn't move away.</summary>
+    public bool IsAtTop { get; private set; } = true;
+
+    /// <summary>The view scrolls the list to its start.</summary>
+    public event Action? ScrollToTopRequested;
+
+    public void SetAtTop(bool top)
+    {
+        if (IsAtTop == top) return;
+        IsAtTop = top;
+        if (top && PendingCount > 0 && !Paused) ShowPending();
+    }
+
+    private bool IsHeld => Paused || !IsAtTop;
+
+    private void Add(RxLogRecord r)
+    {
+        _all.Insert(0, r);
+        if (_all.Count > Capacity) _all.RemoveAt(_all.Count - 1);
+        if (IsHeld) { if (Matches(r)) PendingCount++; }
+        else
+        {
+            Show(r);
+            while (Rows.Count > Capacity) Rows.RemoveAt(Rows.Count - 1);
+        }
+        UpdateCount();
+    }
+
+    private void Show(RxLogRecord r)
+    {
+        if (!Matches(r)) return;
+        // A copy joins the packet's row, which keeps its place.
+        if (GroupDuplicates && r.PacketHash.Length > 0 && Rows.FirstOrDefault(x => x.Record.PacketHash == r.PacketHash) is { } row)
+        {
+            row.Add(r);
+            if (ReferenceEquals(row, Selected)) Describe(row);
+        }
+        else Rows.Insert(0, new RxLogRow(r, _nodes));
+        UpdateEmpty();
+    }
+
+    [RelayCommand]
+    private void ShowPending()
+    {
+        Paused = false;
+        IsAtTop = true;
+        ApplyFilter();
+        ScrollToTopRequested?.Invoke();
+    }
 
     public override void OnShown()
     {
@@ -113,19 +208,60 @@ public sealed partial class RxLogViewModel : ToolPage
     partial void OnLoggingEnabledChanged(bool value)
     {
         if (Core.Settings.Current.RxLogEnabled != value) Core.Settings.Update(s => s.RxLogEnabled = value);
+        UpdateEmpty();
     }
 
     partial void OnPausedChanged(bool value)
     {
-        if (!value) { PendingCount = 0; Reload(); }
+        if (!value && PendingCount > 0) ShowPending();
     }
 
-    partial void OnFilterChanged(RxFilter value) => ApplyFilter();
+    partial void OnRouteChanged(int value) => FilterChanged();
+    partial void OnDecryptChanged(int value) => FilterChanged();
+    partial void OnGroupDuplicatesChanged(bool value) => FilterChanged();
     partial void OnSearchChanged(string value) => _refilter.Trigger();
+
+    private void FilterChanged()
+    {
+        if (_batch) return;
+        _filter.Route = (RxRouteFilter)Math.Clamp(Route, 0, 2);
+        _filter.Decrypt = (RxDecryptFilter)Math.Clamp(Decrypt, 0, 2);
+        _filter.HiddenTypes = Types.Where(t => !t.IsShown).Select(t => (int)t.Type).ToList();
+        _filter.GroupDuplicates = GroupDuplicates;
+        IsFiltered = _filter.HidesPackets();
+        Core.Settings.Update(s => s.RxLogFilter = new RxLogFilterSettings { Route = _filter.Route, Decrypt = _filter.Decrypt, HiddenTypes = [.. _filter.HiddenTypes], GroupDuplicates = _filter.GroupDuplicates });
+        ApplyFilter();
+    }
+
+    /// <summary>Shows every packet again (the search too).</summary>
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        _batch = true;
+        (Route, Decrypt) = (0, 0);
+        foreach (var t in Types) t.IsShown = true;
+        _batch = false;
+        Search = "";
+        FilterChanged();
+    }
+
+    [RelayCommand]
+    private void HideType(RxLogRow row)
+    {
+        if (Types.FirstOrDefault(t => t.Type == row.Record.Payload) is { } type) type.IsShown = false;
+    }
+
+    [RelayCommand] private Task CopyHash(RxLogRow row) => AppHost.Dialogs.CopyToClipboard(row.Record.PacketHash);
+    [RelayCommand] private Task CopyRaw(RxLogRow row) => AppHost.Dialogs.CopyToClipboard(Convert.ToHexString(row.Record.RawPayload));
 
     partial void OnSelectedChanged(RxLogRow? value)
     {
-        if (value is null) { DetailText = ""; return; }
+        if (value is null) DetailText = "";
+        else Describe(value);
+    }
+
+    private void Describe(RxLogRow value)
+    {
         var r = value.Record;
         // Label / value rows; the labels are padded to one column (at least as wide as the English layout).
         var rows = new List<(string Label, string Value)>
@@ -147,16 +283,37 @@ public sealed partial class RxLogViewModel : ToolPage
         if (r.FromContactName is not null) rows.Add((L.T("From"), r.FromContactName));
         if (r.SenderTimestamp is { } ts) rows.Add((L.T("Sent at"), $"{DateTimeOffset.FromUnixTimeSeconds(ts).LocalDateTime:yyyy-MM-dd HH:mm:ss}"));
         if (r.DecodedText is not null) rows.Add((L.T("Text"), r.DecodedText));
-        rows.Add((L.T("Decrypt"), r.Decrypt.ToString()));
+        rows.Add((L.T("Decrypt"), DecryptText(r.Decrypt)));
+        if (r.DataType is { } dataType) rows.Add((L.T("Data type"), $"0x{dataType:X4}"));
+        rows.Add((L.T("Size"), L.Plural(r.RawPayload.Length, "{0} byte", "{0} bytes")));
         rows.Add((L.T("Hash"), r.PacketHash));
         var width = Math.Max(11, rows.Max(x => x.Label.Length) + 2);
         var sb = new StringBuilder();
         foreach (var (label, text) in rows) sb.AppendLine(label.PadRight(width) + text);
+        if (value.HasCopies)
+        {
+            sb.AppendLine();
+            sb.AppendLine(L.Plural(value.Copies.Count, "Received once", "Received {0} times") + ":");
+            foreach (var c in value.Copies)
+            {
+                var via = c.PathLength == 0xFF || c.HopCount == 0 ? L.T("direct (0 hops)") : string.Join(" → ", PathEncoding.HopHexes(c.PathNodes, c.HashSize));
+                sb.AppendLine($"  {DateTimeOffset.FromUnixTimeMilliseconds(c.ReceivedAt).LocalDateTime:HH:mm:ss}  SNR {c.Snr:0.#}  RSSI {c.Rssi}  {via}");
+            }
+        }
         sb.AppendLine();
         sb.AppendLine(L.T("Raw packet:"));
         sb.AppendLine(HexDump(r.RawPayload));
         DetailText = sb.ToString();
     }
+
+    private static string DecryptText(DecryptStatus s) => s switch
+    {
+        DecryptStatus.Success => L.T("Decrypted"),
+        DecryptStatus.NoMatchingKey => L.T("No key"),
+        DecryptStatus.DmNoMatchingKey => L.T("No key (direct message)"),
+        DecryptStatus.Pending => L.T("Has key"),
+        _ => "–",
+    };
 
     private static string HexDump(byte[] data)
     {
@@ -176,32 +333,49 @@ public sealed partial class RxLogViewModel : ToolPage
     private void Reload()
     {
         _all.Clear();
-        foreach (var r in Core.RxLog.Recent(2000)) _all.Add(new RxLogRow(r));
-        CountText = L.Plural(_all.Count, "{0} packet", "{0} packets");
+        _all.AddRange(Core.RxLog.Recent(Capacity));
+        _nodes = new MC1.Core.Maps.LiveMapNodes(Core.Contacts.GetAll(), Core.Contacts.GetDiscovered());
         ApplyFilter();
     }
 
-    private bool Matches(RxLogRow row)
-    {
-        var p = row.Record.Payload;
-        var ok = Filter switch
-        {
-            RxFilter.Messages => p is PayloadType.GroupText or PayloadType.TextMessage,
-            RxFilter.Channel => p == PayloadType.GroupText,
-            RxFilter.Direct => p == PayloadType.TextMessage,
-            RxFilter.Adverts => p == PayloadType.Advert,
-            RxFilter.Other => p is not (PayloadType.GroupText or PayloadType.TextMessage or PayloadType.Advert),
-            _ => true,
-        };
-        if (!ok) return false;
-        var q = Search.Trim();
-        return q.Length == 0 || row.Summary.Contains(q, StringComparison.OrdinalIgnoreCase) || row.Record.PacketHash.StartsWith(q, StringComparison.OrdinalIgnoreCase);
-    }
+    private bool Matches(RxLogRecord r) => _filter.Matches(r) && _query.Matches(r);
 
     private void ApplyFilter()
     {
+        var selected = Selected?.Record.Id;
+        _query = new RxLogSearch(Search, Search.Trim().Length == 0 ? [] : Core.Contacts.GetAll());
         Rows.Clear();
-        foreach (var r in _all.Where(Matches)) Rows.Add(r);
+        var byHash = new Dictionary<string, RxLogRow>();
+        foreach (var r in _all)
+        {
+            if (!Matches(r)) continue;
+            if (GroupDuplicates && r.PacketHash.Length > 0)
+            {
+                if (byHash.TryGetValue(r.PacketHash, out var row)) { row.Add(r); continue; }
+                byHash[r.PacketHash] = row = new RxLogRow(r, _nodes);
+                Rows.Add(row);
+            }
+            else Rows.Add(new RxLogRow(r, _nodes));
+        }
+        PendingCount = 0;
+        if (selected is not null) Selected = Rows.FirstOrDefault(r => r.Copies.Any(c => c.Id == selected));
+        UpdateCount();
+    }
+
+    private void UpdateCount()
+    {
+        var shown = Rows.Sum(r => r.Copies.Count) + PendingCount;
+        CountText = shown >= _all.Count ? L.Plural(_all.Count, "{0} packet", "{0} packets") : L.F("{0} of {1} packets", shown, _all.Count);
+        UpdateEmpty();
+    }
+
+    private void UpdateEmpty()
+    {
+        (EmptyTitle, EmptyHint) = Rows.Count > 0 ? (null, null)
+            : _all.Count > 0 ? (L.T("No matching packets"), L.T("No packets match the search and filters."))
+            : !LoggingEnabled ? (L.T("Logging off"), L.T("Turn logging on to see packets here."))
+            : Core.IsConnected ? (L.T("Listening…"), L.T("Packets appear here as your radio hears them."))
+            : (L.T("Not connected"), L.T("Connect to your radio to see its packets."));
     }
 
     [RelayCommand]
@@ -219,12 +393,12 @@ public sealed partial class RxLogViewModel : ToolPage
         var path = await AppHost.Dialogs.PickSaveFile(L.T("Export RX log"), $"rxlog-{DateTime.Now:yyyyMMdd-HHmm}.csv", "csv", L.T("CSV file"));
         if (path is null) return;
         var sb = new StringBuilder("time,type,route,hops,snr,rssi,region,path,channel,from,text,hash,raw\n");
-        foreach (var row in _all.AsEnumerable().Reverse())
+        foreach (var r in _all.AsEnumerable().Reverse())
         {
-            var r = row.Record;
+            var row = new RxLogRow(r);
             string Esc(string? s) => s is null ? "" : "\"" + s.Replace("\"", "\"\"") + "\"";
             sb.Append(DateTimeOffset.FromUnixTimeMilliseconds(r.ReceivedAt).ToString("o")).Append(',')
-              .Append(row.Type).Append(',').Append(row.Route).Append(',').Append(row.Hops).Append(',')
+              .Append(r.Payload.DisplayName()).Append(',').Append(row.Route).Append(',').Append(row.Hops).Append(',')
               .Append(r.Snr?.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(',').Append(r.Rssi).Append(',')
               .Append(Esc(r.RegionScope)).Append(',').Append(Convert.ToHexString(r.PathNodes)).Append(',')
               .Append(Esc(r.ChannelName)).Append(',').Append(Esc(r.FromContactName)).Append(',').Append(Esc(r.DecodedText)).Append(',')

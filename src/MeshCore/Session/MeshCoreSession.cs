@@ -101,6 +101,7 @@ public sealed partial class MeshCoreSession : IAsyncDisposable
         StopAutoMessageFetching();
         _receiveCts?.Cancel();
         Dispatcher.FinishAll();
+        RequestGate.Stop();
         if (disconnectTransport) await Transport.DisconnectAsync().ConfigureAwait(false);
         UpdateState(ConnectionState.Disconnected);
     }

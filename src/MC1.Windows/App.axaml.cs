@@ -30,6 +30,7 @@ public partial class App : Application
             _core.Log.Info("App", $"MeshCore for Windows {typeof(App).Assembly.GetName().Version} starting ({System.Runtime.InteropServices.RuntimeInformation.OSDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture})");
             AppHost.ApplyTheme = ApplyTheme;
             ApplyTheme(_core.Settings.Current.Theme);
+            Services.AppPalettes.Apply(_core.Settings.Current.ColorTheme);
             L.SetLanguage(L.Resolve(_core.Settings.Current.Language));
             _core.Log.Info("App", $"Language: {L.Code} (Windows: {L.SystemUiCulture.Name})");
             AppHost.ChangeLanguage = ChangeLanguage;

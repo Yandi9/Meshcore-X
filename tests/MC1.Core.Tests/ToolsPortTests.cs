@@ -202,12 +202,12 @@ public class ToolsPortTests
     [Fact]
     public void ElevationPointsFollowTheGreatCircleAndKeepTheEndpoints()
     {
-        var points = ToolsService.ElevationSamplePoints(18.2, -66.5, 18.4, -66.0);
+        var points = ToolsService.ElevationSamplePoints(46.2, 7.5, 46.4, 8.0);
         Assert.Equal(100, points.Count);
-        Assert.Equal((18.2, -66.5), (points[0].Lat, points[0].Lon));
-        Assert.Equal((18.4, -66.0), (points[^1].Lat, points[^1].Lon));
+        Assert.Equal((46.2, 7.5), (points[0].Lat, points[0].Lon));
+        Assert.Equal((46.4, 8.0), (points[^1].Lat, points[^1].Lon));
         Assert.Equal(0, points[0].Dist);
-        Assert.True(Math.Abs(points[^1].Dist - RfCalculator.Distance(18.2, -66.5, 18.4, -66.0)) < 1e-6);
+        Assert.True(Math.Abs(points[^1].Dist - RfCalculator.Distance(46.2, 7.5, 46.4, 8.0)) < 1e-6);
     }
 
     [Theory]

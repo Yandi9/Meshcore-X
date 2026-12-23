@@ -11,7 +11,7 @@
     <ctl:MapControl x:Name="Map"
                     CenterLatitude="{Binding CenterLatitude}" CenterLongitude="{Binding CenterLongitude}" Zoom="{Binding Zoom}"
                     LayerId="{Binding LayerId}" Markers="{Binding Markers}" Lines="{Binding Lines}"
-                    SelectedMarker="{Binding SelectedMarker}" ShowLabels="{Binding ShowLabels}" Metric="{Binding Metric}"
+                    SelectedMarker="{Binding SelectedMarker}" ShowLabels="{Binding ShowLabels}" ShowGrid="{Binding ShowGrid}" Metric="{Binding Metric}"
                     ShowSelection="{Binding ShowSelection}" SelectionInset="40,40,424,40" HighlightArea="{Binding DownloadArea}" />
 
     <!-- Top-left: search, layers, filters -->
@@ -42,7 +42,8 @@
           <CheckBox Content="{l:T 'Repeaters'}" IsChecked="{Binding ShowRepeaters}" Margin="0,0,10,0" />
           <CheckBox Content="{l:T 'Rooms'}" IsChecked="{Binding ShowRooms}" Margin="0,0,10,0" />
           <CheckBox Content="{l:T 'Discovered'}" IsChecked="{Binding ShowDiscovered}" Margin="0,0,10,0" />
-          <CheckBox Content="{l:T 'Labels'}" IsChecked="{Binding ShowLabels}" />
+          <CheckBox Content="{l:T 'Labels'}" IsChecked="{Binding ShowLabels}" Margin="0,0,10,0" />
+          <CheckBox Content="{l:T 'Grid'}" IsChecked="{Binding ShowGrid}" ToolTip.Tip="{l:T 'Maidenhead grid'}" />
         </WrapPanel>
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Classes="tertiary" Text="{Binding Summary}" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -129,6 +130,13 @@
           <PathIcon Classes="small" Data="{StaticResource Icon.MapMarkerPath}" Foreground="#7C3AED" VerticalAlignment="Center" />
           <TextBlock Text="{Binding PathSummary}" VerticalAlignment="Center" />
           <Button Classes="link" Content="{l:T 'Clear'}" Command="{Binding ClearPathCommand}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card" Padding="12,6" HorizontalAlignment="Center" BoxShadow="0 4 14 0 #22000000" IsVisible="{Binding ExcludedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Text="{Binding ExcludedText}" VerticalAlignment="Center" />
+          <Button Classes="link" Content="{l:T 'Show all'}" Command="{Binding ShowEveryPinCommand}" />
+          <Button Classes="icon" Padding="3" Command="{Binding DismissExcludedCommand}" ToolTip.Tip="{l:T 'Close'}"><PathIcon Classes="tiny" Data="{StaticResource Icon.Close}" /></Button>
         </StackPanel>
       </Border>
       <ItemsControl ItemsSource="{Binding FilterChips}" HorizontalAlignment="Center" IsVisible="{Binding HasFilterChips}">

@@ -57,6 +57,28 @@ public static class ChannelCrypto
         return text is null ? new DecryptResult.DecryptFailed() : new DecryptResult.Success(ts, type, text);
     }
 
+    /// <summary>A decrypted payload (still with its block padding); null when the key doesn't fit or the data is broken.</summary>
+    public static byte[]? DecryptPlaintext(byte[] payload, byte[] secret)
+    {
+        if (payload.Length < MacSize + 16) return null;
+        var ct = payload.From(MacSize);
+        return AesEcb.Mac(ct, secret, MacSize).AsSpan().SequenceEqual(payload.Prefix(MacSize)) ? AesEcb.Decrypt(ct, secret) : null;
+    }
+
+    /// <summary>A group datagram's data type and data ([type u16][length][data], then padding); null when it's cut short.</summary>
+    public static (ushort DataType, byte[] Data)? ReadGroupDatagram(byte[] plaintext)
+    {
+        if (plaintext.Length < 3 || plaintext[2] > plaintext.Length - 3) return null;
+        return ((ushort)(plaintext[0] | (plaintext[1] << 8)), plaintext.Slice(3, plaintext[2]));
+    }
+
+    /// <summary>Encrypts a group datagram (used by tests and the radio simulator).</summary>
+    public static byte[] EncryptGroupDatagram(ushort dataType, byte[] data, byte[] secret)
+    {
+        var ct = AesEcb.Encrypt([(byte)dataType, (byte)(dataType >> 8), (byte)data.Length, .. data], secret);
+        return [.. AesEcb.Mac(ct, secret, MacSize), .. ct];
+    }
+
     /// <summary>Encrypts a group text body (used by tests and the radio simulator).</summary>
     public static byte[] Encrypt(uint timestamp, byte txtType, string text, byte[] secret)
     {

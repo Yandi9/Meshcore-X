@@ -166,7 +166,7 @@ public class MeshCoreOne17PortTests
         Assert.Equal("Injury", lines[1]);
         Assert.Equal("Unconscious person", lines[2]);
         Assert.Equal("3 people", lines[3]);
-        Assert.Equal("14:30 UTC", lines[4]);
+        Assert.Equal("14:30", lines[4]);
         Assert.Contains("15", MecpCatalog.Reading("MECP/1/R03 15", "en")!);
         Assert.Contains("Z99: Unknown code", MecpCatalog.Reading("MECP/3/Z99", "en")!);
         Assert.Equal("MECP/5/M01", MecpCatalog.DisplayText("MECP/5/M01"));

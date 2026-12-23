@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.Text.RegularExpressions;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MC1.Core.Mcoimg;
+using MC1.Core.Meshseq;
 using MC1.Core.Models;
 using MC1.Core.Utilities;
 using MC1.Windows.Services;
@@ -45,6 +47,19 @@ public sealed partial class MessageItemViewModel : ObservableObject
     /// <summary>"MECP: &lt;wire text&gt;" when the message is an MECP emergency message (shown under its reading).</summary>
     public string? MecpDetail { get; private set; }
     public bool IsMecp => MecpDetail is not null;
+    /// <summary>The message is a one-packet picture (null: it isn't, or it can't be shown).</summary>
+    public McoImageContent? Picture { get; private set; }
+    public bool HasPicture => Picture is not null;
+    /// <summary>The tunes in the message, each with its own player.</summary>
+    public IReadOnlyList<TuneItemViewModel> Tunes { get; private set; } = [];
+    public bool HasTunes => Tunes.Count > 0;
+    public bool HasBody => Body.Length > 0;
+    /// <summary>One line for lists, replies and the details window.</summary>
+    /// <summary>What a reply quotes: a picture's or tune's name rather than its code.</summary>
+    public string Quotable => Picture is not null || Tunes.Count > 0 ? MessagePreview.Text(Text) : Text;
+    public string Summary => Picture is not null || Tunes.Count > 0 || IsMecp ? MessagePreview.Text(Text) : Body;
+    /// <summary>The search in this chat is at this message.</summary>
+    [ObservableProperty] private bool _isFound;
 
     [ObservableProperty] private string? _dayHeader;
     [ObservableProperty] private bool _showSender;
@@ -121,10 +136,14 @@ public sealed partial class MessageItemViewModel : ObservableObject
         ShowNewDivider = other.ShowNewDivider;
     }
 
+    private bool _textRead;
+
     private void SetText(string text)
     {
-        if (text == Text && Tokens.Count > 0) return;
+        if (_textRead && text == Text) return;
+        _textRead = true;
         Text = text;
+        if (SetPicture(text) || SetTunes(ref text)) { Tokens = LinkDetector.Tokenize(Body); return; }
         // An MECP emergency message reads as phrases in the app's language; the wire text stays in the details.
         var reading = MC1.Core.Mecp.MecpCatalog.Reading(text);
         MecpDetail = reading is null ? null : L.F("MECP: {0}", text);
@@ -148,6 +167,28 @@ public sealed partial class MessageItemViewModel : ObservableObject
         else MapUri = null;
         FirstUrl = Tokens.FirstOrDefault(t => t.Kind == LinkDetector.TokenKind.Url)?.Target;
         IsImageUrl = FirstUrl is not null && LinkDetector.IsImageUrl(FirstUrl);
+    }
+
+    /// <summary>A picture replaces the text; one this app can't show says so.</summary>
+    private bool SetPicture(string text)
+    {
+        var content = McoCodec.Content(text);
+        Picture = content is { IsPicture: true } ? content : null;
+        if (content is null) return false;
+        Body = content.IsPicture ? "" : MessagePreview.Text(text);
+        return true;
+    }
+
+    /// <summary>Tunes get a player each; what's written around them stays as text. True when there is only that left to do.</summary>
+    private bool SetTunes(ref string text)
+    {
+        var message = text.Contains(SeqCodec.TextPrefix, StringComparison.OrdinalIgnoreCase) ? SeqCodec.ParseMessage(text) : null;
+        Tunes = message is null ? [] : message.Matches.Select((m, i) => new TuneItemViewModel($"{Id}/{i}", m.Song, m.Summary())).ToList();
+        if (message is null) return false;
+        foreach (var t in Tunes) t.Follow();
+        text = message.Prose;
+        Body = text;
+        return message.IsOnlyTunes;
     }
 
     private void Apply(MessageRecord m)
@@ -194,9 +235,7 @@ public sealed partial class MessageItemViewModel : ObservableObject
             if (m.HeardRepeats > 0) HeardCount = 1 + m.HeardRepeats;
         }
         MetaText = meta.Count > 0 ? string.Join(" · ", meta) : null;
-        Reactions.Clear();
-        foreach (var (emoji, count) in ReactionParser.ParseSummary(m.ReactionSummary)) Reactions.Add(new ReactionChip(emoji, count));
-        OnPropertyChanged(nameof(HasReactions));
+        ShowReactions(m.ReactionSummary);
         OnPropertyChanged(nameof(CanResend));
         if (first) _ = LoadPreviewAsync(m);
     }
@@ -224,7 +263,17 @@ public sealed partial class MessageItemViewModel : ObservableObject
             MessageStatus.Failed => ("Icon.AlertCircleOutline", L.T("Not delivered")),
             _ => ("", ""),
         };
+        ShowReactions(m.ReactionSummary);
         OnPropertyChanged(nameof(CanResend));
+    }
+
+    private void ShowReactions(string? summary)
+    {
+        var chips = ReactionParser.ParseSummary(summary).Select(r => new ReactionChip(r.Item1, r.Item2)).ToList();
+        if (chips.SequenceEqual(Reactions)) return;
+        Reactions.Clear();
+        foreach (var c in chips) Reactions.Add(c);
+        OnPropertyChanged(nameof(HasReactions));
     }
 
     /// <summary>

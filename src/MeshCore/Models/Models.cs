@@ -89,6 +89,10 @@ public sealed record DeviceCapabilities(
     /// <summary>The radio accepts <see cref="CommandCode.RunCliCommand"/> (radio CLI, WiFi settings, timezone, power off)
     /// and <see cref="TextType.CliCommand"/> messages for contact radios. Firmware v14+ (1.18.0).</summary>
     public bool SupportsRadioCli => FirmwareVersion >= RadioCliFirmwareVersion;
+
+    /// <summary>The radio sends channel data packets (<see cref="CommandCode.SendChannelData"/>), which carry pictures and tunes
+    /// on channels. Firmware v11+ (1.15.0).</summary>
+    public bool SupportsChannelData => FirmwareVersion >= 11;
 }
 
 public sealed record BatteryInfo(int Level, int? UsedStorageKB = null, int? TotalStorageKB = null);
@@ -208,7 +212,8 @@ public sealed record ChannelMessage(
 
 public sealed record ChannelDatagram(byte ChannelIndex, byte PathLength, ushort DataType, byte[] Data, double Snr);
 
-public sealed record LoginInfo(byte Permissions, bool IsAdmin, byte[] PublicKeyPrefix, DateTimeOffset? ServerTime = null);
+/// <param name="FirmwareLevel">The node's firmware level (<c>FIRMWARE_VER_LEVEL</c>); null for older nodes that don't send it.</param>
+public sealed record LoginInfo(byte Permissions, bool IsAdmin, byte[] PublicKeyPrefix, DateTimeOffset? ServerTime = null, byte? FirmwareLevel = null);
 
 public sealed record TelemetryResponse(byte[] PublicKeyPrefix, byte[]? Tag, byte[] RawData)
 {

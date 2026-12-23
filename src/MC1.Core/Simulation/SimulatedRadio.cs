@@ -153,7 +153,11 @@ public sealed class SimulatedRadio : IMeshTransport
         _rx = Channel.CreateUnbounded<byte[]>();
         IsConnected = true;
         _cts = new CancellationTokenSource();
-        if (_chatter) _ = Task.Run(() => ChatterLoop(_cts.Token));
+        if (_chatter)
+        {
+            _ = Task.Run(() => ChatterLoop(_cts.Token));
+            _ = Task.Run(() => TrafficLoop(_cts.Token));
+        }
         lock (_lock) if (_messageQueue.Count > 0) Push([0x83]);
         return Task.CompletedTask;
     }
@@ -347,6 +351,7 @@ public sealed class SimulatedRadio : IMeshTransport
                 break;
             case CommandCode.SendMessage: HandleSendMessage(c); break;
             case CommandCode.SendChannelMessage: HandleSendChannel(c); break;
+            case CommandCode.SendChannelData: HandleSendChannelData(c); break;
             case CommandCode.SendAdvertisement: Push(Ok); break;
             case CommandCode.SendLogin: HandleLogin(c); break;
             case CommandCode.SendLogout: Push(Ok); break;
@@ -396,6 +401,77 @@ public sealed class SimulatedRadio : IMeshTransport
     }
 
     private void Notify() => Push([0x83]);
+
+    /// <summary>A picture or tune as other apps send it: channel data, seen over the air first.</summary>
+    private void QueueChannelData(int idx, ushort type, byte[] data)
+    {
+        Push(LogFrame(RawDataPacket(idx, type, data, [_nodes[2].PublicKey[0]]), 6.5, -80));
+        _messageQueue.Enqueue(new ByteWriter(0x1B).I8((sbyte)_rng.Next(-8, 30)).U8(0).U8(0).U8((byte)idx).U8(1).U16(type).U8((byte)data.Length).Raw(data).ToArray());
+    }
+
+    /// <summary>A channel data packet arrives (tests).</summary>
+    public void ReceiveChannelDataForTest(int idx, ushort type, byte[] data)
+    {
+        lock (_lock) { QueueChannelData(idx, type, data); Push([0x83]); }
+    }
+
+    /// <summary>A channel message arrives (tests).</summary>
+    public void ReceiveChannelMessageForTest(int idx, string sender, string text, uint? timestamp = null)
+    {
+        lock (_lock) { QueueChannelMessage(idx, sender, text, timestamp ?? Now()); Push([0x83]); }
+    }
+
+    /// <summary>A room post arrives, written by the node with this name (tests).</summary>
+    public void ReceiveRoomPostForTest(string room, string author, string text, uint? timestamp = null)
+    {
+        lock (_lock)
+        {
+            QueueContactMessage(_nodes.First(n => n.Name == room), text, timestamp ?? Now(), 2, _nodes.First(n => n.Name == author).PublicKey.Prefix(4));
+            Push([0x83]);
+        }
+    }
+
+    /// <summary>Over-the-air packets the RX log hears (tests).</summary>
+    public void HearPacketForTest(byte[] raw, double snr = 5, int rssi = -90) => Push(LogFrame(raw, snr, rssi));
+
+    /// <summary>The data packets this radio sent (tests).</summary>
+    public List<(int Channel, ushort Type, byte[] Data)> SentChannelData { get; } = [];
+
+    /// <summary>A node that doesn't answer (tests): requests to it time out.</summary>
+    public HashSet<string> SilentNodes { get; } = [];
+
+    private byte[] RawDataPacket(int channel, ushort type, byte[] data, byte[] path)
+    {
+        var secret = _channels[channel].Secret;
+        var header = (byte)(((byte)PayloadType.GroupData << 2) | (byte)RouteType.Flood);
+        return [header, (byte)path.Length, .. path, ChannelCrypto.ChannelHash(secret), .. ChannelCrypto.EncryptGroupDatagram(type, data, secret)];
+    }
+
+    private void HandleSendChannelData(byte[] c)
+    {
+        var idx = c[1];
+        var pathBytes = c[2] == 0xFF ? 0 : c[2] & 63;
+        var type = (ushort)(c[3 + pathBytes] | (c[4 + pathBytes] << 8));
+        var data = c.From(5 + pathBytes);
+        if (FirmwareCode < 11) { Push(Err(ErrorCode.UnsupportedCommand)); return; }
+        if (idx >= _channels.Length || !_channels[idx].Secret.Any(b => b != 0)) { Push(Err(ErrorCode.NotFound)); return; }
+        SentChannelData.Add((idx, type, data));
+        Push(Ok);
+        PushLater(700, () => LogFrame(RawDataPacket(idx, type, data, [_nodes[2].PublicKey[0]]), 9.25, -71));
+        PushLater(1600, () => LogFrame(RawDataPacket(idx, type, data, [_nodes[2].PublicKey[0], _nodes[3].PublicKey[0]]), 2.5, -97));
+        PushLater(2500, () =>
+        {
+            lock (_lock) QueueChannelMessage(idx, "Alice", $"@[{_name}]👍\n{ReactionParser.GenerateUntimedHash(data)}", Now());
+            return [0x83];
+        });
+    }
+
+    /// <summary>A drawing and a tune for the demo.</summary>
+    private static readonly string DemoPicture = Mcoimg.McoCodec.EncodeDrawing(new Mcoimg.McoRaster(16, 16, 2, string.Concat(
+        "6666666666666666", "6666666666644666", "6660066666444466", "6600006666444466", "6666666666644666", "6666666266666666", "6666662226666666", "6666622022666666",
+        "6666222002266666", "6662222222226626", "6622222222222222", "5222222222222225", "5555522222255555", "5555555555555555", "5535555555545555", "5555555355555555")
+        .Select(ch => ch - '0').ToArray()), asChannelData: true);
+    private const string DemoTune = "sq1:*tz*Pt4_[t95rOdF%y</1W:yc0GHbLz{AfIAC\"xdAP.I}ehAC\"xd)DjniLAAi\"?BAACAIAgAdZZFpIj={Exn[t95=&SCeZgt_ElXqCXLb7oAXHEDjnwW0c5FwWG";
 
     private byte[] RawGroupPacket(int channel, string sender, string text, uint ts, byte[] path)
     {
@@ -489,10 +565,11 @@ public sealed class SimulatedRadio : IMeshTransport
         if (node is null) { Push(Err(ErrorCode.NotFound)); return; }
         var tag = RandomNumberGenerator.GetBytes(4);
         Push(new ByteWriter(0x06, 1).Raw(tag).U32(2000).ToArray());
+        if (SilentNodes.Contains(node.Name)) return;
         var admin = pwd == node.AdminPassword;
         var guest = pwd == node.GuestPassword || node.Type == ContactType.Room && pwd == "hello";
         PushLater(800, () => admin || guest
-            ? new ByteWriter(0x85, admin ? (byte)1 : (byte)0).Raw(key.Prefix(6)).U32(Now()).U8(admin ? (byte)3 : guest && node.Type == ContactType.Room ? (byte)2 : (byte)0).U8(0).ToArray()
+            ? new ByteWriter(0x85, admin ? (byte)1 : (byte)0).Raw(key.Prefix(6)).U32(Now()).U8(admin ? (byte)3 : guest && node.Type == ContactType.Room ? (byte)2 : (byte)0).U8(2).ToArray()
             : new byte[] { 0x86, 0 }.Concat(key.Prefix(6)).ToArray());
         if ((admin || guest) && node.Type == ContactType.Room)
         {
@@ -516,7 +593,7 @@ public sealed class SimulatedRadio : IMeshTransport
         var tag = RandomNumberGenerator.GetBytes(4);
         Push(new ByteWriter(0x06, 1).Raw(tag).U32(1500).ToArray());
         byte[] body;
-        if (anonRegions) body = new ByteWriter().U32(Now()).Utf8("usa,florida,*").ToArray();
+        if (anonRegions) body = new ByteWriter().U32(Now()).Utf8("usa,west,*").ToArray();
         else body = type switch
         {
             BinaryRequestType.Status => new ByteWriter().U16((ushort)(4050 + _rng.Next(-30, 30))).U16(0).U16(unchecked((ushort)(short)(-110 + _rng.Next(-3, 3))))
@@ -531,7 +608,7 @@ public sealed class SimulatedRadio : IMeshTransport
             BinaryRequestType.KeepAlive => [],
             _ => [],
         };
-        if (type == BinaryRequestType.KeepAlive) return;
+        if (type == BinaryRequestType.KeepAlive || SilentNodes.Contains(node.Name)) return;
         PushLater(900 + _rng.Next(600), () => new byte[] { 0x8C, 0 }.Concat(tag).Concat(body).ToArray());
     }
 
@@ -805,6 +882,41 @@ public sealed class SimulatedRadio : IMeshTransport
         }
     }
 
+    /// <summary>Other people's packets passing by, for the RX log and the Live Map.</summary>
+    private async Task TrafficLoop(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(1.5 + _rng.NextDouble() * 4), ct).ConfigureAwait(false); } catch { return; }
+            lock (_lock)
+            {
+                var (hill, ridge) = (_nodes[2].PublicKey[0], _nodes[3].PublicKey[0]);
+                var from = _nodes[_rng.Next(_nodes.Count)];
+                var noise = new byte[20 + _rng.Next(40)];
+                _rng.NextBytes(noise);
+                var (type, payload) = _rng.Next(10) switch
+                {
+                    < 3 => (PayloadType.GroupText, noise),
+                    < 5 => (PayloadType.Advert, new byte[][] { from.PublicKey, BitConverter.GetBytes(Now()), new byte[64], [(byte)(0x80 | (byte)from.Type)], Encoding.UTF8.GetBytes(from.Name) }.SelectMany(x => x).ToArray()),
+                    < 7 => (PayloadType.TextMessage, (byte[])[_nodes[_rng.Next(_nodes.Count)].PublicKey[0], from.PublicKey[0], .. noise]),
+                    7 => (PayloadType.Ack, noise[..4]),
+                    8 => (PayloadType.Path, (byte[])[_selfPub[0], from.PublicKey[0], .. noise]),
+                    _ => (PayloadType.Request, (byte[])[hill, from.PublicKey[0], .. noise]),
+                };
+                byte[] first = from == _nodes[2] || from == _nodes[3] ? [] : _rng.Next(3) switch { 0 => [], 1 => [hill], _ => [ridge, hill] };
+                var header = (byte)(((byte)type << 2) | (byte)RouteType.Flood);
+                byte[] Raw(byte[] path) => [header, (byte)path.Length, .. path, .. payload];
+                Push(LogFrame(Raw(first), 9 - 4 * first.Length + _rng.NextDouble() * 3, -72 - 11 * first.Length - _rng.Next(6)));
+                // Often heard again through another repeater.
+                if (_rng.Next(3) == 0 && first is not [.., var last] || first.Length == 1 && _rng.Next(2) == 0)
+                {
+                    byte[] second = first.Length == 0 ? [hill] : [first[0] == hill ? ridge : hill, .. first];
+                    PushLater(350 + _rng.Next(500), () => LogFrame(Raw(second), 2.5, -101));
+                }
+            }
+        }
+    }
+
     private async Task ChatterLoop(CancellationToken ct)
     {
         var lines = new[]
@@ -813,7 +925,9 @@ public sealed class SimulatedRadio : IMeshTransport
             ("Alice", "Signal is great from the library roof 📡"),
             ("Bob", "Just added a solar panel to my node ☀️"),
             ("Alice", "@[" + "Demo Radio" + "] you're coming in loud and clear"),
+            ("Alice", DemoPicture),
             ("Bob", "Weather looks good for the hike tomorrow"),
+            ("Bob", DemoTune),
         };
         var i = 0;
         while (!ct.IsCancellationRequested)
@@ -824,8 +938,13 @@ public sealed class SimulatedRadio : IMeshTransport
                 var (who, text) = lines[i++ % lines.Length];
                 text = text.Replace("Demo Radio", _name);
                 var now = Now();
-                QueueChannelMessage(0, who, text, now);
-                Push(LogFrame(RawGroupPacket(0, who, text, now, [_nodes[2].PublicKey[0]]), 5.5, -88));
+                if (text == DemoPicture) QueueChannelData(0, ChannelAppData.PictureType, ChannelAppData.PicturePacket(text, who));
+                else if (text == DemoTune) QueueChannelData(0, ChannelAppData.TuneType, ChannelAppData.TunePacket(Meshseq.SeqCodec.RawPayload(text)!, who, now));
+                else
+                {
+                    QueueChannelMessage(0, who, text, now);
+                    Push(LogFrame(RawGroupPacket(0, who, text, now, [_nodes[2].PublicKey[0]]), 5.5, -88));
+                }
                 var n = _nodes[_rng.Next(_nodes.Count)];
                 if (n.InContacts)
                 {

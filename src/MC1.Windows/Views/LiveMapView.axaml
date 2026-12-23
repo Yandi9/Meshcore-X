@@ -1,0 +1,198 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:MC1.Windows.Localization"
+             xmlns:vm="using:MC1.Windows.ViewModels"
+             xmlns:ctl="using:MC1.Windows.Controls"
+             xmlns:conv="using:MC1.Windows.Converters"
+             x:Class="MC1.Windows.Views.LiveMapView"
+             x:DataType="vm:LiveMapViewModel">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="24,18,24,16">
+    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+      <StackPanel>
+        <TextBlock Classes="pagetitle" Text="{l:T 'Live Map'}" />
+        <DockPanel Margin="0,0,12,0">
+          <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,6,0" Fill="#22A06B" VerticalAlignment="Center" IsVisible="{Binding IsLive}" />
+          <TextBlock Classes="hint" Text="{Binding Status}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+        </DockPanel>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <ToggleButton IsChecked="{Binding IsSoundOn}" IsVisible="{Binding HasSound}" ToolTip.Tip="{l:T 'Sound'}" AutomationProperties.Name="{l:T 'Sound'}">
+          <Panel>
+            <PathIcon Classes="small" Data="{StaticResource Icon.VolumeHigh}" IsVisible="{Binding IsSoundOn}" />
+            <PathIcon Classes="small" Data="{StaticResource Icon.VolumeOff}" IsVisible="{Binding !IsSoundOn}" />
+          </Panel>
+        </ToggleButton>
+        <Button>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Classes="small" Data="{StaticResource Icon.FilterVariant}" />
+            <TextBlock Text="{l:T 'Packet types'}" />
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource App.Accent}" IsVisible="{Binding IsFiltered}" />
+          </StackPanel>
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Width="230">
+                <ScrollViewer MaxHeight="380">
+                  <ItemsControl ItemsSource="{Binding Types}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:RxTypeChoice">
+                        <CheckBox IsChecked="{Binding IsShown}" MinHeight="28" Padding="6,2">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Ellipse Width="10" Height="10" Fill="{Binding Color, Converter={x:Static conv:HexBrushConverter.Instance}}" />
+                            <TextBlock Text="{Binding Name}" />
+                          </StackPanel>
+                        </CheckBox>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <Button Classes="link" Content="{l:T 'Show all'}" Command="{Binding ShowAllTypesCommand}" Margin="4,6" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <Grid x:Name="Body" Grid.Row="1">
+      <Border CornerRadius="10" ClipToBounds="True" BorderBrush="{DynamicResource App.Border}" BorderThickness="1">
+        <Panel>
+          <ctl:MapControl x:Name="Map" CenterLatitude="{Binding CenterLatitude}" CenterLongitude="{Binding CenterLongitude}" Zoom="{Binding Zoom}"
+                          Markers="{Binding Markers}" SelectedMarker="{Binding SelectedMarker}" ShowGrid="{Binding ShowGrid}" CompactMarkers="True" />
+          <ctl:LiveMapOverlay x:Name="Overlay" />
+          <Border Classes="card" Padding="4" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" BoxShadow="0 4 14 0 #22000000">
+            <StackPanel Spacing="2">
+              <Button Classes="icon" Command="{Binding ZoomInCommand}" ToolTip.Tip="{l:T 'Zoom in'}"><PathIcon Data="{StaticResource Icon.Plus}" /></Button>
+              <Button Classes="icon" Command="{Binding ZoomOutCommand}" ToolTip.Tip="{l:T 'Zoom out'}"><PathIcon Data="{StaticResource Icon.Minus}" /></Button>
+              <Button Classes="icon" Command="{Binding ShowAllNodesCommand}" ToolTip.Tip="{l:T 'Show all nodes'}"><PathIcon Data="{StaticResource Icon.Resize}" /></Button>
+            </StackPanel>
+          </Border>
+          <Border Classes="card" Padding="12,6" Margin="60,12" HorizontalAlignment="Center" VerticalAlignment="Top" BoxShadow="0 4 14 0 #22000000"
+                  IsVisible="{Binding ExcludedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="{Binding ExcludedText}" VerticalAlignment="Center" />
+              <Button Classes="link" Content="{l:T 'Show all'}" Command="{Binding ShowEveryPinCommand}" />
+            </StackPanel>
+          </Border>
+        </Panel>
+      </Border>
+
+      <Border x:Name="Side" Classes="card" Padding="0">
+        <Panel>
+          <!-- What was heard -->
+          <DockPanel IsVisible="{Binding !HasSelection}">
+            <TextBlock DockPanel.Dock="Top" Classes="section" Text="{l:T 'PACKETS'}" Margin="14,12,14,4" />
+            <Panel>
+              <ListBox Classes="plain" ItemsSource="{Binding Feed}" SelectedItem="{Binding Selected}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:LiveFeedRow">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="30" Height="30" CornerRadius="8" Background="{Binding Color, Converter={x:Static conv:HexBrushConverter.Instance}}" VerticalAlignment="Top">
+                        <PathIcon Classes="small" Data="{Binding IconKey, Converter={x:Static conv:IconConverter.Instance}}" Foreground="{DynamicResource App.Surface}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,6,0">
+                        <TextBlock Text="{Binding Type}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasSubtitle}" />
+                        <TextBlock Text="{Binding Detail}" Classes="tertiary" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="2" HorizontalAlignment="Right">
+                        <TextBlock Text="{Binding Time}" Classes="tertiary" FontSize="11.5" HorizontalAlignment="Right" />
+                        <TextBlock Text="{Binding CopiesText}" FontSize="12" FontWeight="Bold" HorizontalAlignment="Right" IsVisible="{Binding HasCopies}" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock Classes="hint" Text="{l:T 'Packets appear here as your radio hears them.'}" TextAlignment="Center" VerticalAlignment="Center" Margin="24" IsVisible="{Binding IsFeedEmpty}" />
+            </Panel>
+          </DockPanel>
+          <!-- One packet -->
+          <DockPanel IsVisible="{Binding HasSelection}">
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,Auto,*" Margin="8,8,12,4">
+              <Button Classes="icon" Command="{Binding CloseDetailsCommand}" ToolTip.Tip="{l:T 'Back'}"><PathIcon Classes="small" Data="{StaticResource Icon.ArrowLeft}" /></Button>
+              <Border Grid.Column="1" Width="30" Height="30" CornerRadius="8" Margin="4,0,0,0" Background="{Binding SelectedColor, Converter={x:Static conv:HexBrushConverter.Instance}}">
+                <PathIcon Classes="small" Data="{Binding SelectedIcon, Converter={x:Static conv:IconConverter.Instance}}" Foreground="{DynamicResource App.Surface}" />
+              </Border>
+              <StackPanel Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding SelectedTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding SelectedSubtitle}" Classes="caption" TextTrimming="CharacterEllipsis" IsVisible="{Binding SelectedSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Grid>
+            <Button DockPanel.Dock="Bottom" Classes="link" Content="{l:T 'Show in RX Log'}" Command="{Binding ShowInRxLogCommand}" Margin="16,6,16,12" />
+            <ScrollViewer>
+              <StackPanel Margin="16,4,16,8" Spacing="4">
+                <ItemsControl ItemsSource="{Binding Details}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:DetailRow">
+                      <Grid ColumnDefinitions="90,*" MinHeight="24">
+                        <TextBlock Text="{Binding Label}" Classes="secondary" FontSize="13" />
+                        <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" FontSize="13" TextWrapping="Wrap" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="hint" Text="{l:T 'Route not known'}" Margin="0,8" IsVisible="{Binding HasNoPath}" />
+                <ItemsControl ItemsSource="{Binding Paths}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:LivePathRow">
+                      <StackPanel Margin="0,8,0,0">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,4" />
+                        <ItemsControl ItemsSource="{Binding Stops}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LiveStopRow">
+                              <Grid ColumnDefinitions="18,*,Auto" Margin="0,2">
+                                <Ellipse Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,0,0" HorizontalAlignment="Left" Fill="{DynamicResource App.Accent}" IsVisible="{Binding IsCertain}" />
+                                <Ellipse Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,0,0" HorizontalAlignment="Left" Stroke="{DynamicResource App.TextTertiary}" StrokeThickness="1.5" IsVisible="{Binding !IsCertain}" />
+                                <StackPanel Grid.Column="1">
+                                  <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                  <TextBlock Text="{Binding Note}" Classes="caption" FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{Binding Hash}" Classes="mono tertiary" FontSize="11.5" Margin="6,1,0,0" />
+                              </Grid>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Panel>
+      </Border>
+    </Grid>
+
+    <!-- Time -->
+    <Border Grid.Row="2" Classes="card" Padding="8,6" Margin="0,12,0,0">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+        <Button Classes="icon" Command="{Binding StepBackCommand}" ToolTip.Tip="{l:T 'Packet before'}"><PathIcon Classes="small" Data="{StaticResource Icon.SkipPrevious}" /></Button>
+        <Panel Grid.Column="1">
+          <!-- Live and paused: pause / resume. Replay: play / stop. -->
+          <Button Classes="icon" Command="{Binding TogglePlayCommand}" ToolTip.Tip="{l:T 'Pause'}" IsVisible="{Binding IsLive}"><PathIcon Data="{StaticResource Icon.Pause}" /></Button>
+          <Button Classes="icon" Command="{Binding TogglePlayCommand}" ToolTip.Tip="{l:T 'Resume'}" IsVisible="{Binding IsPaused}"><PathIcon Data="{StaticResource Icon.Play}" /></Button>
+          <Panel IsVisible="{Binding IsReplay}">
+            <Button Classes="icon" Command="{Binding TogglePlayCommand}" ToolTip.Tip="{l:T 'Pause'}" IsVisible="{Binding IsPlaying}"><PathIcon Data="{StaticResource Icon.Pause}" /></Button>
+            <Button Classes="icon" Command="{Binding TogglePlayCommand}" ToolTip.Tip="{l:T 'Play'}" IsVisible="{Binding !IsPlaying}"><PathIcon Data="{StaticResource Icon.Play}" /></Button>
+          </Panel>
+        </Panel>
+        <Button Grid.Column="2" Classes="icon" Command="{Binding StepForwardCommand}" IsEnabled="{Binding IsReplay}" ToolTip.Tip="{l:T 'Next packet'}"><PathIcon Classes="small" Data="{StaticResource Icon.SkipNext}" /></Button>
+        <ctl:ReplayTimeline x:Name="TimeLine" Grid.Column="3" Height="46" Margin="6,0" Timeline="{Binding Timeline}" Playhead="{Binding Playhead}"
+                            AutomationProperties.Name="{l:T 'Replay position'}" ToolTip.Tip="{l:T 'Drag to replay what was heard'}" />
+        <StackPanel x:Name="ModeLabel" Grid.Column="4" VerticalAlignment="Center" MinWidth="86" Margin="4,0">
+          <TextBlock Text="{Binding ModeText}" FontWeight="SemiBold" FontSize="12" HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding PlayheadText}" Classes="caption" HorizontalAlignment="Center" IsVisible="{Binding IsReplay}" />
+        </StackPanel>
+        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <ComboBox ItemsSource="{Binding Speeds}" SelectedIndex="{Binding Speed}" IsVisible="{Binding IsReplay}" ToolTip.Tip="{l:T 'Replay speed'}" MinWidth="66" />
+          <Button Content="{l:T 'Back to live'}" Command="{Binding ReturnToLiveCommand}" IsVisible="{Binding IsReplay}" />
+          <Button IsVisible="{Binding !IsReplay}" Command="{Binding StartReplayCommand}" ToolTip.Tip="{l:T 'Plays everything that was heard from the start'}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Classes="small" Data="{StaticResource Icon.History}" />
+              <TextBlock Text="{l:T 'Replay'}" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

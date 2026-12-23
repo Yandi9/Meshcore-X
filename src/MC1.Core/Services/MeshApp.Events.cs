@@ -61,6 +61,10 @@ public sealed partial class MeshApp
                 Messages.IngestChannel(m.Message, _initialSyncRunning);
                 break;
 
+            case MeshEvent.ChannelDataReceived d:
+                Messages.IngestDatagram(d.Datagram, _initialSyncRunning);
+                break;
+
             case MeshEvent.Acknowledgement a:
                 Messages.HandleAck(a.Code, a.TripTime);
                 break;
@@ -95,15 +99,6 @@ public sealed partial class MeshApp
                     Notifier.ShowInfo(L.T("Radio contact storage is full"), L.T("New nodes can't be added until you remove some contacts or enable \"overwrite oldest\"."));
                     try { StatusChanged?.Invoke(); } catch { /* ignore */ }
                 }
-                break;
-
-            case MeshEvent.LoginSuccess l:
-                Remote.HandleLoginResult(l.Info.PublicKeyPrefix, true, l.Info);
-                break;
-
-            case MeshEvent.LoginFailed l:
-                if (l.PublicKeyPrefix is { } p) Remote.HandleLoginResult(p, false, null);
-                else Remote.HandleLoginFailedUnknown();
                 break;
 
             case MeshEvent.RxLogData r:

@@ -239,9 +239,9 @@ public sealed partial class AppDatabase
     private static void UpsertContact(SqliteConnection c, ContactRecord r, SqliteTransaction? tx = null) =>
         c.Execute("""
             INSERT INTO Contacts(Id,RadioId,PublicKey,Name,Nickname,Type,TypeRaw,Flags,OutPathLength,OutPath,LastAdvert,Latitude,Longitude,
-                LastModified,IsBlocked,NotificationLevel,LastMessageAt,UnreadCount,UnreadMentions,LastHeard,InboundHops,DraftText,IsPinned)
+                LastModified,IsBlocked,NotificationLevel,LastMessageAt,UnreadCount,UnreadMentions,LastHeard,InboundHops,DraftText,IsPinned,IsWatched,WatchFirmware)
             VALUES(@Id,@RadioId,@PublicKey,@Name,@Nickname,@Type,@TypeRaw,@Flags,@OutPathLength,@OutPath,@LastAdvert,@Latitude,@Longitude,
-                @LastModified,@IsBlocked,@NotificationLevel,@LastMessageAt,@UnreadCount,@UnreadMentions,@LastHeard,@InboundHops,@DraftText,@IsPinned)
+                @LastModified,@IsBlocked,@NotificationLevel,@LastMessageAt,@UnreadCount,@UnreadMentions,@LastHeard,@InboundHops,@DraftText,@IsPinned,@IsWatched,@WatchFirmware)
             ON CONFLICT(Id) DO UPDATE SET PublicKey=excluded.PublicKey, Name=excluded.Name, Nickname=excluded.Nickname, Type=excluded.Type,
                 TypeRaw=excluded.TypeRaw, Flags=excluded.Flags, OutPathLength=excluded.OutPathLength, OutPath=excluded.OutPath,
                 LastAdvert=excluded.LastAdvert, Latitude=excluded.Latitude, Longitude=excluded.Longitude, LastModified=excluded.LastModified,

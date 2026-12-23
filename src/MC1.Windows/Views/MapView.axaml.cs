@@ -12,7 +12,8 @@ public partial class MapView : UserControl
         InitializeComponent();
         Map.PointerLocationChanged += (lat, lon) =>
         {
-            if (DataContext is MapViewModel vm) vm.PointerText = string.Create(CultureInfo.InvariantCulture, $"{lat:0.00000}, {lon:0.00000}");
+            if (DataContext is MapViewModel vm) vm.PointerText = string.Create(CultureInfo.InvariantCulture, $"{lat:0.00000}, {lon:0.00000}")
+                + (vm.ShowGrid && MC1.Core.Utilities.MaidenheadLocator.Encode(lat, lon) is { } grid ? " · " + grid : "");
         };
         Map.MapContextRequested += ShowContextMenu;
         SearchBox.KeyDown += (_, e) =>

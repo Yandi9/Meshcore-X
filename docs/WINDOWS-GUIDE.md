@@ -94,8 +94,23 @@ window open) — this is the same switch as MeshCore under *Windows Settings →
   message was heard. Reactions (compatible with MeshCore One and MeshCore Open),
   replies, `@mentions` with suggestions, clickable links, hashtags and coordinates
 * Link previews, inline images and map previews for shared coordinates
+* **Pictures in one packet** — the **+** menu's **Pixel Paint** draws a 16 × 16 picture (brush, eraser, fill, undo) small
+  enough for one packet. Pasting an MCOimg text (`im3:…`, `im4:…`) shows the picture above the message box before you
+  send it. In channels pictures travel as channel data, which needs radio firmware 1.15 or later; in direct messages and
+  rooms they're sent as text. *Copy picture as text* is in the message's actions
+* **Tunes in one packet** — a meshseq tune (`sq1:…`) shows as a player: play or stop, click the bars to seek, and loop.
+  Paste a tune's text to listen to it before sending. Tunes play through the PC's default sound output
+* **Search** — the box at the top of Chats finds chats and messages in all of them; click a message to open the chat
+  there. In a chat, **Ctrl+F** or the magnifier marks the words you type, with *older* and *newer* buttons
+* **Message actions** — right-click a message (or press and hold) for reactions, quick replies and everything else you
+  can do with it. Room posts can be reacted to as well
+* **Quick replies and quick messages** (*Settings ▸ Chats ▸ Quick replies*) — ready-made texts with variables such as
+  `{path}`, `{hops}`, `{snr}`, `{sender}`, `{lastHop}`, the time, your battery, region or grid square. Replies are in the
+  message actions, quick messages in the **+** menu; both go into the message box so you can check them first. A reply
+  that needs something the message doesn't have is left out
 * Message details: route, hop list with repeater names, SNR, every heard repeat, reactions; show the path on the map
-* Per-conversation notification level (all / mentions only / muted), blocking contacts and channel senders
+* Per-conversation notification level (all / mentions only / muted; for channels also in the right-click menu), blocking
+  contacts and channel senders
 * **Blocks & filters** (*Settings ▸ Blocks & filters*) — hide incoming messages that match a word or phrase. A rule
   looks at the message, the sender's name or both, and matches anywhere (*Contains*) or only the whole text. Choose
   which kinds of chat use the rules (public and hashtag channels are on by default; private channels, direct messages
@@ -129,17 +144,22 @@ window open) — this is the same switch as MeshCore under *Windows Settings →
   background. *Settings → Chat looks* is the master control — switch all custom looks on/off, set a default look for
   every chat, and edit or reset any chat's look
 
+**Watchlist** — right-click a repeater or companion and choose *Add to Watchlist* to keep it at the top of Contacts with
+its battery level and firmware. *Refresh* asks every watched node in turn; after a refresh you can retry only the ones that
+failed. Watched nodes also become favourites, so the radio keeps them when its node list is full.
+
 **Contacts** — filter bubbles like the Chats list (All, Companions, Repeaters, Rooms, Sensors, Favorites, and
 Blocked, which lists blocked contacts and channel senders to unblock), sorted by last advert (or by name, distance or
 hops), auto-discovered nodes, add from links / QR / codes, favourites (saved on the radio and confirmed by it),
-nicknames, share your contact as QR or link, zero-hop ping, telemetry request, per-contact telemetry permissions, path
+nicknames, share your contact as QR or link, zero-hop ping, telemetry request, per-contact telemetry permissions
+(battery, location and sensors), path
 discovery (the path found is stored on the radio) / edit / reset, and **Remote commands** for other companion radios
 that let you run commands on them (firmware 1.18).
 
 **Map** — contact and discovered-node positions, standard / **dark** / satellite / topographic layers, **filters** by
 last-heard time and hop count (presets or your own range, shown as chips you can click to change or remove), offline
 map download for the area in a frame with a choice of detail and a size estimate (downloads can be paused and resumed;
-not for the topographic layer), path drawing, right-click for line-of-sight or setting your radio's position. Place
+not for the topographic layer), path drawing, the **Maidenhead grid**, right-click for line-of-sight or setting your radio's position. Place
 names on the Dark map are in the app's language where the map has them. The Dark layer is
 [OpenFreeMap](https://openfreemap.org)'s `dark` style (tiles.openfreemap.org/styles/dark): its vector tiles are drawn
 on your PC and cached, so it stays sharp when zoomed in.
@@ -154,7 +174,12 @@ open in your web browser. Remove the link and the tab goes away.
 **Tools**
 * **Trace Path** — pick repeaters, run single or repeated traces, SNR per hop, saved paths
 * **Line of Sight** — terrain profile with Fresnel zone, earth curvature, path loss and link-margin estimate
-* **RX Log** — every received packet, decoded and decrypted where possible, with hex dump and CSV export
+* **Live Map** — packets move from node to node as your radio hears them, with a list of what was heard beside the map.
+  Pick a packet to see every way it came; places the app isn't sure of are marked. Drag the timeline or press *Replay* to
+  see what was heard again, faster if you like. Packet types can be hidden, and sounds switched on
+* **RX Log** — every received packet, decoded and decrypted where possible. Search by text, channel, hash or node (name or
+  the start of its key), filter by packet type, show one line per packet, and see the details and hex dump beside the
+  list; CSV export. The list only follows new packets while you're at the top
 * **Noise Floor** — live noise floor / RSSI / SNR charts
 * **Node Discovery** — find repeaters, rooms and sensors in direct range
 * **CLI Terminal** — your radio's own command line (firmware 1.18 and later; older firmware gets the app's emulation),
@@ -173,7 +198,8 @@ the one for your country, since some presets share settings). Picking a preset s
 away (after one confirmation), like the iPhone app, and the app reads the settings back to make sure the radio kept
 them. *Settings → General* shows the current preset too.
 Name, position (or this PC's location), adverts, radio presets and manual tuning, TX power, off-grid
-repeat mode, contact auto-add filters, telemetry sharing, battery chemistry (OCV curves), path hash size, tuning,
+repeat mode, contact auto-add filters, **sharing permissions** (who can request battery, location and sensor readings:
+nobody, the contacts you choose or everyone), battery chemistry (OCV curves), path hash size, tuning,
 Bluetooth PIN, default flood region, custom variables, private key export/import, statistics, **node telemetry**
 (the radio's own battery, temperature, GPS… with the time of the last successful reading), reboot, factory reset.
 *Your area* (country and state/province) picks the recommended preset, like the iPhone app — e.g. *Canada: BC* in
@@ -184,12 +210,13 @@ Radio page, *Settings → Connection* or the Connect window.
 
 **Settings** — one page per topic (General, Chats, Blocks & filters, Chat looks, Notifications, Backup & storage,
 Diagnostics, About)
-that rearranges itself for small windows: the radio's current preset, theme, a slim sidebar (Ctrl+B), start with Windows, chat and notification
+that rearranges itself for small windows: the radio's current preset, theme, colours (MeshCore or Spruce), the level for
+the low battery warning, a slim sidebar (Ctrl+B), start with Windows, chat and notification
 preferences, the lock screen status card and widget, backups, map cache, diagnostic log.
 
 **Backup & storage** — backups use the MeshCore One **.mc1backup** format and are named like
-`MC1 Backup 2026-09-30 012823.mc1backup`. A backup holds only your **messages, contacts, channels, saved paths, pins and
-settings** (radio and app settings, including the radio's preset and frequency), for every radio you've used.
+`MC1 Backup 2026-09-30 012823.mc1backup`. A backup holds only your **messages, contacts, channels, saved paths, pins, Watchlist, quick
+replies and settings** (radio and app settings, including the radio's preset and frequency), for every radio you've used.
 *Back up* and *Export* need the radio disconnected. Restoring (from this app or from a phone backup) adds the contacts,
 channels, chats, pins and paths to the app straight away. The radio part — name, **preset and frequency**, channels and
 contacts — is written to the connected radio right away when you restore into it, or otherwise the next time you
@@ -247,6 +274,8 @@ which is how the UI screenshot tool (`tests/MC1.Windows.Screens`) renders every 
   Standard tiles come from OpenStreetMap, whose usage policy limits bulk downloads — offline areas are capped at
   zoom 16 and 30,000 tiles.
 * Bluetooth needs a Bluetooth 4.0+ (LE) adapter. The first connection pairs the radio with Windows.
+* Sending pictures and tunes to a channel needs radio firmware 1.15 or later. Apps that don't support them show nothing
+  in a channel, and the coded text in a direct message.
 * The lock screen widget needs Windows 11 with lock screen widgets (rolled out during 2025); it also shows on the
   Widgets board. Organisations can turn lock screen widgets off with Group Policy.
 * There's no auto-update; download a newer build to upgrade (your data in `%APPDATA%\MeshCore` is kept).

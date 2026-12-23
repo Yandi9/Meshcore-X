@@ -243,6 +243,8 @@ if (firstRun)
     }
 }
 Shot("00-disconnected");
+MC1.Core.Simulation.SimulatedRadio? sim = null;
+core.SimulatorFactory = () => sim = new MC1.Core.Simulation.SimulatedRadio();
 Await(core.ConnectAsync(new ConnectionTarget(ConnectionKind.Simulator, "demo", "Demo radio")));
 Pump(2500);
 if (firstRun)
@@ -566,14 +568,14 @@ los.ApplyProfile(samples);
 Shot("08-tools-los");
 vm.Tools.Selected = vm.Tools.Items[2];
 Shot("09-tools-rxlog");
-vm.Tools.Selected = vm.Tools.Items[3];
+vm.Tools.Selected = vm.Tools.Items[4]; // the Live Map (3) is in Screens19
 vm.Tools.Noise.ToggleCommand.Execute(null);
 Pump(4000);
 Shot("10-tools-noise");
 vm.Tools.Noise.ToggleCommand.Execute(null);
-vm.Tools.Selected = vm.Tools.Items[4];
-Shot("11-tools-discovery");
 vm.Tools.Selected = vm.Tools.Items[5];
+Shot("11-tools-discovery");
+vm.Tools.Selected = vm.Tools.Items[6];
 vm.Tools.Cli.Input = "help";
 vm.Tools.Cli.SubmitCommand.Execute(null);
 Pump(500);
@@ -740,6 +742,7 @@ if (only is null || only.Any(o => o.StartsWith("13c") || o.StartsWith("13d") || 
     // The demo radio over a (simulated) Bluetooth link whose WiFi joins a network after a reboot.
     var bleSim = new MC1.Core.Simulation.SimulatedRadio(chatter: false);
     core.BluetoothTransportFactory = _ => bleSim;
+    sim = bleSim; // the scenes after this one talk to this radio
     Await(core.ConnectAsync(new ConnectionTarget(ConnectionKind.Bluetooth, "C0FFEE123456", "Demo Radio")));
     Await(core.Device.SetRadioWifiCredentialsAsync("Home Net", "secret"));
     Await(core.Device.SetRadioWifiEnabledAsync(true));
@@ -891,6 +894,13 @@ if (only is null || only.Any(o => o.StartsWith("33") || o.StartsWith("34") || o.
     }
 }
 vm.Settings.OnShown();
+
+if (only is null || only.Any(o => o.StartsWith('9')))
+{
+    var screens19 = new Screens19(core, vm, win, sim!, Shot, Pump, outDir, theme, only);
+    if (only is null || only.Any(o => string.CompareOrdinal(o, "95") < 0)) screens19.Chats();
+    if (only is null || only.Any(o => string.CompareOrdinal(o, "95") >= 0)) screens19.Rest();
+}
 
 foreach (var (text, a, b, ins) in new[] { ("Hello world", 5, 5, "https://meshpic.org/Ab3x"), ("Look:", 5, 5, "https://meshpic.org/Ab3x"), ("", 0, 0, "😀"), ("ab", 1, 1, "😀"), ("replace ME please", 8, 10, "https://meshpic.org/q1w2") })
     Console.WriteLine($"insert [{text}] @{a}-{b} -> [{MeshPicLinks.InsertAt(text, a, b, ins).Text}] caret={MeshPicLinks.InsertAt(text, a, b, ins).Caret}");

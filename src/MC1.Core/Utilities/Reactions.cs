@@ -79,6 +79,21 @@ public static class ReactionParser
         return EncodeCrockford(SHA256.HashData(w.ToArray()).AsSpan(0, 5));
     }
 
+    /// <summary>The hash of a message without a sender time stamp: a room post's text, or a data packet's data (a 1 byte goes first).</summary>
+    public static string GenerateUntimedHash(byte[] bytes) => EncodeCrockford(SHA256.HashData([1, .. bytes]).AsSpan(0, 5));
+
+    public static string GenerateRoomHash(string text) => GenerateUntimedHash(Encoding.UTF8.GetBytes(text));
+
+    /// <summary>The hash reactions to a stored message use.</summary>
+    public static string HashOf(Models.MessageRecord m) => m.DataPayload is { } data ? GenerateUntimedHash(data) : GenerateMessageHash(m.Text, m.WireTimestamp);
+
+    public static string BuildRoomReaction(string emoji, byte[] targetAuthorPrefix, string targetText) =>
+        $"@[{Convert.ToHexString(targetAuthorPrefix)}]{emoji}\n{GenerateRoomHash(targetText)}";
+
+    /// <summary>A reaction to a room post: like a channel one, but it names the post's author by key prefix (8 hex digits).</summary>
+    public static ParsedReaction? ParseRoom(string text) =>
+        text.StartsWith("@[", StringComparison.Ordinal) && Parse(text) is { TargetSender.Length: 8 } r && r.TargetSender.All(char.IsAsciiHexDigit) ? r : null;
+
     public static string BuildChannelReaction(string emoji, string targetSender, string targetText, uint targetTimestamp) =>
         $"@[{targetSender}]{emoji}\n{GenerateMessageHash(targetText, targetTimestamp)}";
 

@@ -2,12 +2,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
+             xmlns:ctl="using:MC1.Windows.Controls"
              x:Class="MC1.Windows.Views.MessageDetailsView"
              x:DataType="vm:MessageDetailsViewModel">
   <ScrollViewer>
     <StackPanel Margin="20,16" Spacing="6">
       <Border Classes="card" Padding="12,10">
-        <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+        <StackPanel Spacing="8">
+          <ctl:PictureView Picture="{Binding Picture}" HorizontalAlignment="Left" IsVisible="{Binding Picture, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <SelectableTextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+        </StackPanel>
       </Border>
       <TextBlock Classes="section" Text="{l:T 'MESSAGE'}" />
       <Border Classes="group">

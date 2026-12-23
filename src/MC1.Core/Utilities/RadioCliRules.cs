@@ -16,6 +16,10 @@ public static class RadioCliPassthrough
         "agc.reset.interval", "txdelay", "direct.txdelay",
         RadioCliKey.TimezoneOffset, RadioCliKey.WifiSsid, RadioCliKey.WifiPassword, RadioCliKey.WifiEnabled,
         "radio.fem.rxgain", "radio.fem.txgain", "fan",
+        // Firmware 1.19.0
+        "ble.name", "adc.multiplier", "buzzer",
+        "ui.show_clock", "ui.auto_off_delay", "ui.backlight_delay", "ui.backlight_on_keys", "ui.backlight_on_msgs",
+        "ui.auto_off_blank", "ui.auto_off_keep_msgs", "ui.max_partial", "ui.nd_name", "ui.gps_action",
     };
 
     /// <summary>Keys the radio CLI only reads.</summary>
@@ -84,6 +88,15 @@ public static class RemoteCliNoReply
         _ => null,
     };
 
+    /// <summary>A command that only reads something, so it can be sent again when its reply got lost.</summary>
+    public static bool IsReadOnly(string command)
+    {
+        var c = command.Trim();
+        return c is "ver" or "clock" or "board" or "sensor list" || (c.StartsWith("get ", StringComparison.Ordinal) && c.Length > 4)
+            || (c.StartsWith("sensor get ", StringComparison.Ordinal) && c.Length > 11)
+            || (c.StartsWith("sensor list ", StringComparison.Ordinal) && int.TryParse(c[12..].Trim(), out _));
+    }
+
     private static bool Matches(string normalized, string verb) => normalized == verb || normalized.StartsWith(verb + " ", StringComparison.Ordinal);
 }
 
@@ -91,7 +104,25 @@ public static class RemoteCliNoReply
 public static class RadioCliCompletion
 {
     /// <summary>Verbs a chat contact's radio accepts over remote CLI.</summary>
-    public static readonly IReadOnlyList<string> ContactRadioVerbs = ["get", "set", "reboot", "poweroff", "shutdown", "board", "ver"];
+    public static readonly IReadOnlyList<string> ContactRadioVerbs = ["get", "set", "reboot", "poweroff", "shutdown", "board", "ver", "gps"];
+
+    private static readonly string[] GpsCommands = ["on", "off", "period ", "firstfix", "fix", "sync", "once", "once -s", "fix_stats", "diag", "guard accept", "guard off", "guard on", "fence", "ref"];
+
+    /// <summary>The <c>gps</c> commands of firmware 1.19 (repeaters, rooms and sensors also have <c>setloc</c> and <c>advert</c>).</summary>
+    public static IEnumerable<string> GpsLines(bool commonCli) =>
+        new[] { "gps" }.Concat(GpsCommands.Select(c => "gps " + c)).Concat(commonCli ? ["gps setloc", "gps advert none", "gps advert share", "gps advert prefs"] : []);
+
+    /// <summary>Settings with a few fixed values.</summary>
+    private static IEnumerable<string> ValuesOf(string key) => key switch
+    {
+        "multi.acks" or "wifi.enabled" or "ui.show_clock" or "ui.backlight_on_keys" or "ui.backlight_on_msgs"
+            or "ui.auto_off_blank" or "ui.auto_off_keep_msgs" or "ui.nd_name" => ["0", "1"],
+        "buzzer" => ["on", "off"],
+        "ui.gps_action" => ["once", "toggle"],
+        _ => [],
+    };
+
+    private static IEnumerable<string> SetLines(string key) => ValuesOf(key).Select(v => $"set {key} {v}").Prepend(Completed("set " + key));
 
     /// <summary>Keys that are opcode-mapped on the paired radio and CLI on a remote radio (<c>freq</c> is get-only).</summary>
     private static readonly string[] RemoteRadioKeys = ["name", "radio", "tx", "path.hash.mode", "multi.acks"];
@@ -120,9 +151,10 @@ public static class RadioCliCompletion
     {
         var lines = new List<string>();
         lines.AddRange(GetSetSorted(RadioCliPassthrough.GetSetKeys.Concat(RadioCliPassthrough.GetOnlyKeys)).Select(k => "get " + k));
-        lines.AddRange(GetSetSorted(RadioCliPassthrough.GetSetKeys.Concat(RadioCliPassthrough.SetOnlyKeys)).Select(k => Completed("set " + k)));
+        lines.AddRange(GetSetSorted(RadioCliPassthrough.GetSetKeys.Concat(RadioCliPassthrough.SetOnlyKeys)).SelectMany(SetLines));
         lines.Add("poweroff");
         lines.Add("shutdown");
+        lines.AddRange(GpsLines(commonCli: false));
         return lines;
     }
 
@@ -130,11 +162,12 @@ public static class RadioCliCompletion
     public static IReadOnlyList<string> ContactRadioLines()
     {
         var lines = new List<string> { "help", "clear" };
-        lines.AddRange(ContactRadioVerbs.Where(v => v is not ("get" or "set")));
+        lines.AddRange(ContactRadioVerbs.Where(v => v is not ("get" or "set" or "gps")));
+        lines.AddRange(GpsLines(commonCli: false));
         var getKeys = RadioCliPassthrough.GetSetKeys.Concat(RemoteRadioKeys).Concat(RadioCliPassthrough.GetOnlyKeys).Append("freq");
         var setKeys = RadioCliPassthrough.GetSetKeys.Concat(RemoteRadioKeys).Concat(RadioCliPassthrough.SetOnlyKeys);
         lines.AddRange(GetSetSorted(getKeys).Select(k => "get " + k));
-        lines.AddRange(GetSetSorted(setKeys).Select(k => Completed("set " + k)));
+        lines.AddRange(GetSetSorted(setKeys).SelectMany(SetLines));
         return lines;
     }
 

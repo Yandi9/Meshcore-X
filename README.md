@@ -14,9 +14,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Yandi9/Meshcore-X/releases/download/v1.3.0/MeshCore-1.3.0-win-x64.zip"><img src="https://img.shields.io/badge/Download-Windows%20x64-2563eb?style=for-the-badge" alt="Download for Windows x64"></a>
+  <a href="https://github.com/Yandi9/Meshcore-X/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20x64-2563eb?style=for-the-badge" alt="Download for Windows x64"></a>
   &nbsp;
-  <a href="https://github.com/Yandi9/Meshcore-X/releases/download/v1.3.0/MeshCore-1.3.0-win-arm64.zip"><img src="https://img.shields.io/badge/Download-Windows%20on%20ARM-2563eb?style=for-the-badge" alt="Download for Windows on ARM"></a>
+  <a href="https://github.com/Yandi9/Meshcore-X/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20on%20ARM-2563eb?style=for-the-badge" alt="Download for Windows on ARM"></a>
 </p>
 
 **MeshCore-X** is a Windows desktop app for [MeshCore](https://meshcore.io) LoRa mesh radios. Connect your companion radio over Bluetooth LE, USB or WiFi, then chat with the mesh, see it on a map and use full radio tools on a big screen with a keyboard and mouse.
@@ -134,8 +134,8 @@ It's the Windows adaptation of [MeshCore One](https://github.com/Avi0n/MeshCoreO
 
 | Your PC | Download |
 |---|---|
-| Intel or AMD (most Windows PCs) | [MeshCore-1.3.0-win-x64.zip](https://github.com/Yandi9/Meshcore-X/releases/download/v1.3.0/MeshCore-1.3.0-win-x64.zip) |
-| Windows on ARM (Surface Pro with Snapdragon, Copilot+ PCs) | [MeshCore-1.3.0-win-arm64.zip](https://github.com/Yandi9/Meshcore-X/releases/download/v1.3.0/MeshCore-1.3.0-win-arm64.zip) |
+| Intel or AMD (most Windows PCs) | [MeshCore-1.3.0-win-x64.zip](https://github.com/Yandi9/Meshcore-X/releases/latest) |
+| Windows on ARM (Surface Pro with Snapdragon, Copilot+ PCs) | [MeshCore-1.3.0-win-arm64.zip](https://github.com/Yandi9/Meshcore-X/releases/latest) |
 
 1. Download the ZIP for your PC from the [releases page](https://github.com/Yandi9/Meshcore-X/releases).
 2. Extract the whole ZIP to a folder.

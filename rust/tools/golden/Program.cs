@@ -1,4 +1,6 @@
-// Reference results of the C# app for the Rust tests: dotnet run --project rust/tools/golden > rust/crates/meshcore/tests/golden.json
+// Reference results of the C# app for the Rust tests:
+//   dotnet run --project rust/tools/golden > rust/crates/meshcore/tests/golden.json
+//   dotnet run --project rust/tools/golden reactions > rust/crates/core/tests/reactions.json
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -159,4 +161,28 @@ foreach (var r in new[] { "", "#test", "secret words" }) crypto.Add(["secret", T
 string[] cut = ["hello world", "Zażółć gęślą jaźń", "👍🏽👍🏽👍🏽", "👨‍👩‍👧‍👦 family", "🇵🇷🇺🇸🇩🇪", "e\u0301e\u0301e\u0301", "日本語テキスト", "❤️❤️❤️", "1️⃣2️⃣3️⃣"];
 var prefixes = cut.SelectMany(s => Enumerable.Range(0, Encoding.UTF8.GetByteCount(s) + 2).Select(n => new[] { T(s), n.ToString(), T(s.Utf8Prefix(n)) })).ToList();
 
+if (args is ["reactions"])
+{
+    var rows = new List<string[]>();
+    string[] all = ["Hello", "", "r:12", "日本語", "👍🏽 ok", "a longer message with words", "Zoë"];
+    foreach (var (s, i) in all.Select((s, i) => (s, (uint)i * 1_234_567)))
+    {
+        rows.Add(["hash", $"{i}", s, ReactionParser.GenerateMessageHash(s, i)]);
+        rows.Add(["open", $"{i}", "", s, MeshCoreOpenReactionParser.ComputeReactionHash(i, null, s)]);
+        rows.Add(["open", $"{i}", "Zoë 🙂", s, MeshCoreOpenReactionParser.ComputeReactionHash(i, "Zoë 🙂", s)]);
+        rows.Add(["dart", "0", s, $"{MeshCoreOpenReactionParser.DartStringHash(s)}"]);
+    }
+    foreach (var e in new[] { "👍", "👍🏽", "❤️", "❤", "1", "1️⃣", "#️⃣", "👨‍👩‍👧", "🇪🇺", "👍👍", "a", "", "©", "©️", "⭐", "ok 👍" })
+        rows.Add(["emoji", "0", e, EmojiDetector.IsSingleEmoji(e) ? "true" : "false"]);
+    foreach (var t in new[] { "👍\n0123abcd", "👍\nOIL3ABCD", "👍\n0123abcu", "👍\n123", "👍👍\n0123abcd", "@[Bob]👍\n0123abcd", "👍@[Bob]\n0123abcd", "👍@[Bob\n0123abcd", "@[]👍\n0123abcd", "@[Bob]x\n0123abcd",
+                 "hello", "r:1a2b:05", "r:1a2b:ff", "r:1A2B:05", "r:1a2b:5", "r:1700000000123_12_34:👍", "r:1700000000123_12:👍", "r:1_2_3:", "r:99999999999999999_1_2:👍", "r:x_1_2:👍", "@[A]b]👍\n0123abcd" })
+        foreach (var dm in new[] { false, true })
+            rows.Add(["parse", dm ? "1" : "0", t,
+                MeshCoreOpenReactionParser.Parse(t) is { } m ? $"open {m.Emoji} {m.DartHash}"
+                : MeshCoreOpenReactionParser.ParseV1(t) is { } v ? $"v1 {v.Emoji} {v.TimestampSeconds} {v.SenderNameHash} {v.TextHash}"
+                : dm ? ReactionParser.ParseDm(t) is { } d ? $"one {d.Emoji} - {d.MessageHash}" : "-"
+                : ReactionParser.Parse(t) is { } p ? $"one {p.Emoji} {p.TargetSender} {p.MessageHash}" : "-"]);
+    Console.Out.Write(JsonSerializer.Serialize(rows, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("],[", "],\n["));
+    return;
+}
 Console.Out.Write(JsonSerializer.Serialize(new { frames, bodies, commands = commands.ToDictionary(c => c.Key, c => H(c.Value)), crypto, prefixes }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("],[", "],\n["));

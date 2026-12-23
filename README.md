@@ -52,6 +52,15 @@ It's the Windows adaptation of [MeshCore One](https://github.com/Avi0n/MeshCoreO
 
 <table>
   <tr>
+    <td colspan="2" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/live-map-dark.png">
+        <img src="docs/images/live-map-light.png" alt="Packets crossing the mesh on the Live Map">
+      </picture>
+      <br><sub><b>Live Map</b>: watch packets cross the mesh, live or replayed</sub>
+    </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/pictures-tunes-dark.png">
@@ -61,29 +70,20 @@ It's the Windows adaptation of [MeshCore One](https://github.com/Avi0n/MeshCoreO
     </td>
     <td width="50%" align="center">
       <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/contacts-dark.png">
+        <img src="docs/images/contacts-light.png" alt="Contacts with the Watchlist at the top">
+      </picture>
+      <br><sub><b>Contacts</b>: the Watchlist, details and quick actions</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/rx-log-dark.png">
         <img src="docs/images/rx-log-light.png" alt="The RX log with search and packet details">
       </picture>
       <br><sub><b>RX Log</b>: search, filters and packet details</sub>
     </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/contacts-dark.png">
-        <img src="docs/images/contacts-light.png" alt="Contacts with a repeater's details">
-      </picture>
-      <br><sub><b>Contacts</b>: details, telemetry sharing and quick actions</sub>
-    </td>
-    <td width="50%" align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/line-of-sight-dark.png">
-        <img src="docs/images/line-of-sight-light.png" alt="Line of sight with a terrain profile">
-      </picture>
-      <br><sub><b>Line of sight</b>: terrain profile, Fresnel zone and path loss</sub>
-    </td>
-  </tr>
-  <tr>
     <td width="50%" align="center">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/trace-path-dark.png">
@@ -91,21 +91,30 @@ It's the Windows adaptation of [MeshCore One](https://github.com/Avi0n/MeshCoreO
       </picture>
       <br><sub><b>Trace path</b>: SNR for every hop through your repeaters</sub>
     </td>
-    <td width="50%" align="center">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/radio-dark.png">
-        <img src="docs/images/radio-light.png" alt="Radio settings with presets">
-      </picture>
-      <br><sub><b>Radio</b>: presets for your area, power, position and adverts</sub>
-    </td>
   </tr>
   <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/line-of-sight-dark.png">
+        <img src="docs/images/line-of-sight-light.png" alt="Line of sight with a terrain profile">
+      </picture>
+      <br><sub><b>Line of sight</b>: terrain profile, Fresnel zone and path loss</sub>
+    </td>
     <td width="50%" align="center">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/noise-floor-dark.png">
         <img src="docs/images/noise-floor-light.png" alt="Noise floor with live charts">
       </picture>
       <br><sub><b>Noise floor</b>: live noise, RSSI and SNR charts</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/radio-dark.png">
+        <img src="docs/images/radio-light.png" alt="Radio settings with presets">
+      </picture>
+      <br><sub><b>Radio</b>: presets for your area, power, position and adverts</sub>
     </td>
     <td width="50%" align="center">
       <picture>
@@ -171,7 +180,7 @@ Build and test results for each version are in [docs/VALIDATION.md](docs/VALIDAT
 
 ## Feedback
 
-Found a bug or have an idea? [Open an issue](https://github.com/Yandi9/Meshcore-X/issues). Test results from real radios, especially firmware 1.18, are very welcome.
+Found a bug or have an idea? [Open an issue](https://github.com/Yandi9/Meshcore-X/issues). Test results from real radios are very welcome, especially for pictures and tunes in channels, the Watchlist and the Live Map.
 
 ## Credits and license
 

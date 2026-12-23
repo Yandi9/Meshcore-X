@@ -8,7 +8,7 @@ Prepared 2026-12-22 with .NET SDK 10.0.405 / .NET 10.0.16. This release updates 
   - Windows x64: succeeded.
   - Windows ARM64: succeeded.
   - Cross-platform `net10.0` build: succeeded.
-  - The packaged Windows executables were not started.
+  - An unpacked x64 build without the Windows-only services was started under Wine 9: it started and opened its window and tray icon. The packaged Windows executables were not started on Windows.
   - One existing compiler warning remains (MVVMTK0034 in the welcome guide); it has no effect.
 - **Protocol tests** (`tests/MeshCore.Tests`): 185 passed, 0 failed (176 from 1.2.0, 9 new: one remote request at a time with yours first, sign-in timeouts, signed current readings, reading channel data).
 - **Application tests** (`tests/MC1.Core.Tests`): 363 passed, 0 failed (286 from 1.2.0, 77 new). They run end to end against the simulated radio. The new tests cover:

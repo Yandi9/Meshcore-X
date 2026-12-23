@@ -186,6 +186,8 @@ sealed class Screens19(MeshApp core, MainWindowViewModel vm, MainWindow win, Sim
         live.Speed = 3;
         pump(2500);
         Console.WriteLine($"replay: {live.Status} at {live.PlayheadText} playing={live.IsPlaying} busy={live.Animations.IsBusy}");
+        vm.Toasts.Clear();
+        pump(100);
         shot("97c-live-map-replay");
         live.ReturnToLiveCommand.Execute(null);
         // Half a small screen.

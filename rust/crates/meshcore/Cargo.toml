@@ -1,0 +1,15 @@
+[package]
+name = "meshcore"
+description = "The MeshCore companion radio protocol: frames, commands, replies, over-the-air packets and their encryption"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aes = "0.8"
+sha2 = "0.10"
+hmac = "0.12"
+curve25519-dalek = { version = "4", default-features = false, features = ["alloc", "precomputed-tables"] }
+
+[dev-dependencies]
+serde_json = "1"

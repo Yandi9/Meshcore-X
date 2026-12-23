@@ -1,0 +1,58 @@
+use crate::model::*;
+use crate::rxlog::Packet;
+
+/// Everything the radio can send.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    Ok(Option<u32>),
+    Error(Option<u8>),
+    SelfInfo(SelfInfo),
+    DeviceInfo(DeviceInfo),
+    Battery(Battery),
+    Time(u32),
+    CustomVars(Vec<(String, String)>),
+    Channel(Channel),
+    Stats(Stats),
+    AutoAdd { mask: u8, max_hops: u8 },
+    DefaultFloodScope(Option<(String, [u8; 16])>),
+    CliReply(String),
+    RepeatFrequencies(Vec<(u32, u32)>),
+    Tuning { rx_delay_base: f64, airtime_factor: f64 },
+    ContactsStart(u32),
+    Contact(Contact),
+    ContactsEnd(Option<u32>),
+    ContactUri(String),
+    NewContact(Contact),
+    ContactDeleted(Key),
+    ContactsFull,
+    Sent(Sent),
+    DirectMessage(DirectMessage),
+    ChannelMessage(ChannelMessage),
+    ChannelData(ChannelData),
+    NoMoreMessages,
+    MessagesWaiting,
+    Advert(Key),
+    PathUpdate(Key),
+    Ack { code: [u8; 4], trip_ms: Option<u32> },
+    Trace(Trace),
+    Path(DiscoveredPath),
+    LoginOk(Login),
+    LoginFailed(Option<[u8; 6]>),
+    Status(Status),
+    Telemetry { node: [u8; 6], data: Vec<u8> },
+    Binary { tag: [u8; 4], data: Vec<u8> },
+    AdvertPath { heard_at: u32, path_len: u8, path: Vec<u8> },
+    SignStart(u32),
+    Signature(Vec<u8>),
+    PrivateKey(Vec<u8>),
+    Disabled,
+    Raw { snr: f64, rssi: i8, data: Vec<u8> },
+    /// A packet heard over the air.
+    Heard(Packet),
+    /// Something heard that isn't a readable packet.
+    HeardUnreadable(Vec<u8>),
+    Control { snr: f64, rssi: i8, path_len: u8, kind: u8, data: Vec<u8> },
+    Discovered(Discovered),
+    /// A frame this app can't read, and why.
+    Unreadable { frame: Vec<u8>, reason: String },
+}

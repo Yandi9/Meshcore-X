@@ -22,6 +22,7 @@ Brings the Windows app up to date with **MeshCore One 1.9.0** (the previous rele
 
 ## Improvements and fixes
 
+- **Much lower CPU use when idle** ([#1](https://github.com/Yandi9/Meshcore-X/issues/1)): after the first sync the app redrew its window all the time, even when disconnected.
 - Sign-in to repeaters waits up to 40 seconds (was 20).
 - Requests to remote nodes no longer get in each other's way, and a contact isn't left on flood routing when a request fails.
 - The map ignores pins that are far away from all others when it frames everything.

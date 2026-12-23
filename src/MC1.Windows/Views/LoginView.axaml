@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
         xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              x:Class="MC1.Windows.Views.LoginView"
@@ -10,7 +11,7 @@
     <TextBox x:Name="PasswordBox" Text="{Binding Password}" PasswordChar="•" Watermark="{l:T 'Password'}" RevealPassword="False" />
     <CheckBox Content="{l:T 'Remember password on this PC (encrypted)'}" IsChecked="{Binding Remember}" />
     <TextBlock Text="{Binding Progress}" Classes="caption" IsVisible="{Binding Busy}" />
-    <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="4" />
+    <ctl:BusyBar IsIndeterminate="True" IsVisible="{Binding Busy}" Height="4" />
     <TextBlock Text="{Binding Error}" Classes="error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button Content="{l:T 'Cancel'}" Click="Cancel_OnClick" />

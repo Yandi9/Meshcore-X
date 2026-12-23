@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
              xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              xmlns:conv="using:MC1.Windows.Converters"
@@ -25,7 +26,7 @@
                 </StackPanel>
               </Border>
               <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsSwitching}">
-                <ProgressBar IsIndeterminate="True" Width="40" MinWidth="40" VerticalAlignment="Center" />
+                <ctl:BusyBar IsIndeterminate="True" Width="40" MinWidth="40" VerticalAlignment="Center" />
                 <TextBlock Text="{l:T 'Switching…'}" VerticalAlignment="Center" />
               </StackPanel>
               <Button Content="{Binding ActionText}" IsVisible="{Binding ShowAction}" IsEnabled="{Binding CanAct}"

@@ -63,7 +63,7 @@
           </StackPanel>
         </Button>
         <Button Content="{l:T 'Show on map'}" Command="{Binding ShowOnMapCommand}" Margin="0,0,8,6" />
-        <ProgressBar IsIndeterminate="True" Width="80" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
+        <ctl:BusyBar IsIndeterminate="True" Width="80" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
       </WrapPanel>
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Classes="secondary" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 

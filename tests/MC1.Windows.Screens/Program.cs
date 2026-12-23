@@ -900,6 +900,7 @@ if (only is null || only.Any(o => o.StartsWith('9')))
     var screens19 = new Screens19(core, vm, win, sim!, Shot, Pump, outDir, theme, only);
     if (only is null || only.Any(o => string.CompareOrdinal(o, "95") < 0)) screens19.Chats();
     if (only is null || only.Any(o => string.CompareOrdinal(o, "95") >= 0)) screens19.Rest();
+    screens19.BusyBars();
 }
 
 foreach (var (text, a, b, ins) in new[] { ("Hello world", 5, 5, "https://meshpic.org/Ab3x"), ("Look:", 5, 5, "https://meshpic.org/Ab3x"), ("", 0, 0, "😀"), ("ab", 1, 1, "😀"), ("replace ME please", 8, 10, "https://meshpic.org/q1w2") })

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
              xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              x:Class="MC1.Windows.Views.RadioWifiEditView"
@@ -25,7 +26,7 @@
         </ToggleButton>
       </Grid>
       <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Busy}" Margin="0,6,0,0">
-        <ProgressBar IsIndeterminate="True" Width="40" MinWidth="40" VerticalAlignment="Center" />
+        <ctl:BusyBar IsIndeterminate="True" Width="40" MinWidth="40" VerticalAlignment="Center" />
         <TextBlock Classes="caption" Text="{l:T 'Talking to the radio…'}" VerticalAlignment="Center" />
       </StackPanel>
       <TextBlock Classes="hint" Text="{Binding Footer}" Margin="0,8,0,0" />

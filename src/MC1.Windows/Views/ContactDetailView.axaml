@@ -71,7 +71,7 @@
                 ToolTip.Tip="{l:T 'Favorites are saved on your radio, so changing one needs the connection.'}" ToolTip.ShowOnDisabled="True">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <PathIcon Classes="small" Data="{StaticResource Icon.StarOutline}" IsVisible="{Binding !IsSettingFavorite}" />
-            <ProgressBar IsIndeterminate="True" Width="14" MinWidth="14" IsVisible="{Binding IsSettingFavorite}" VerticalAlignment="Center" />
+            <ctl:BusyBar IsIndeterminate="True" Width="14" MinWidth="14" IsVisible="{Binding IsSettingFavorite}" VerticalAlignment="Center" />
             <TextBlock Text="{l:T 'Favorite'}" IsVisible="{Binding !IsFavorite}" />
             <TextBlock Text="{l:T 'Unfavorite'}" IsVisible="{Binding IsFavorite}" />
           </StackPanel>
@@ -110,7 +110,7 @@
 
       <Border Classes="banner" IsVisible="{Binding ActionResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <ProgressBar IsIndeterminate="True" Width="40" IsVisible="{Binding Busy}" VerticalAlignment="Center" />
+          <ctl:BusyBar IsIndeterminate="True" Width="40" IsVisible="{Binding Busy}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding ActionResult}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>

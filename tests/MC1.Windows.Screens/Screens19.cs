@@ -140,6 +140,24 @@ sealed class Screens19(MeshApp core, MainWindowViewModel vm, MainWindow win, Sim
         Figures();
     }
 
+    /// <summary>Busy bars animate only while they can be seen: a hidden one would redraw the window all the time (issue #1).</summary>
+    public void BusyBars()
+    {
+        var bar = new BusyBar { IsIndeterminate = true, Width = 60 };
+        var page = new Border { Child = bar };
+        var w = new Window { Width = 200, Height = 100, Content = page };
+        bool Runs() { pump(50); return bar.Classes.Contains(":indeterminate"); }
+        w.Show();
+        var shown = Runs();
+        bar.IsVisible = false; var hidden = Runs();
+        bar.IsVisible = true; page.IsVisible = false; var pageHidden = Runs();
+        page.IsVisible = true; var again = Runs();
+        w.Close(); var closed = Runs();
+        Console.WriteLine((shown, hidden, pageHidden, again, closed) == (true, false, false, true, false) ? "busy bars: ok" : $"FAILED busy bars: shown={shown} hidden={hidden} page hidden={pageHidden} again={again} closed={closed}");
+        foreach (var b in win.GetVisualDescendants().OfType<ProgressBar>().Where(b => b.Classes.Contains(":indeterminate") && !b.IsEffectivelyVisible))
+            Console.WriteLine($"FAILED hidden busy bar still animates in {b.GetVisualAncestors().OfType<UserControl>().FirstOrDefault()?.GetType().Name}");
+    }
+
     public void Rest()
     {
         // Watchlist, contact details, sharing.

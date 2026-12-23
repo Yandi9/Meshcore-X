@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
         xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              xmlns:m="using:MC1.Core.Models"
@@ -95,7 +96,7 @@
               </Button>
               <Button Content="{l:T 'Cancel'}" Command="{Binding CancelCommand}" IsVisible="{Binding IsRunning}" />
               <Button Content="{l:T 'Save path…'}" Command="{Binding SavePathCommand}" />
-              <ProgressBar IsIndeterminate="True" Width="80" IsVisible="{Binding IsRunning}" VerticalAlignment="Center" />
+              <ctl:BusyBar IsIndeterminate="True" Width="80" IsVisible="{Binding IsRunning}" VerticalAlignment="Center" />
             </StackPanel>
             <TextBlock Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>

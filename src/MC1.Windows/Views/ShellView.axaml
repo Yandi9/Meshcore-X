@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
              xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              xmlns:conv="using:MC1.Windows.Converters"
@@ -64,7 +65,7 @@
           <TextBlock Classes="caption" Text="·" />
           <TextBlock Classes="caption" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" MaxWidth="520" />
         </StackPanel>
-        <ProgressBar Grid.Column="1" Margin="16,0" Height="4" MinWidth="80" MaxWidth="260" HorizontalAlignment="Left" VerticalAlignment="Center"
+        <ctl:BusyBar Grid.Column="1" Margin="16,0" Height="4" MinWidth="80" MaxWidth="260" HorizontalAlignment="Left" VerticalAlignment="Center"
                      IsVisible="{Binding IsSyncing}" IsIndeterminate="{Binding SyncIndeterminate}" Value="{Binding SyncProgress}" />
         <Button Grid.Column="2" Classes="link" Margin="0,0,16,0" IsVisible="{Binding ContactsFull}" Command="{Binding OpenRadioPageCommand}"
                 ToolTip.Tip="{l:T 'The radio\'s contact table is full. Remove contacts or enable \'overwrite oldest\' in auto-add settings.'}">

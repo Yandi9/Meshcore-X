@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
         xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              x:Class="MC1.Windows.Views.ConfigTransferView"
@@ -7,7 +8,7 @@
   <DockPanel Margin="22,18">
     <StackPanel DockPanel.Dock="Bottom" Spacing="8">
       <TextBlock Text="{Binding Progress}" Classes="caption" IsVisible="{Binding Busy}" />
-      <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding Busy}" />
+      <ctl:BusyBar IsIndeterminate="True" Height="4" IsVisible="{Binding Busy}" />
       <TextBlock Text="{Binding Error}" Classes="error" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
         <Button Content="{l:T 'Cancel'}" Command="{Binding CancelCommand}" />

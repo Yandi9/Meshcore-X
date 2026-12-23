@@ -346,7 +346,7 @@
               </ctl:SettingRow>
               <ctl:SettingRow Title="{l:T 'Lock screen widget'}" Hint="{Binding WidgetDescription}" WrapWidth="620" IsVisible="{Binding HasWidget}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <ProgressBar IsIndeterminate="True" Width="60" IsVisible="{Binding IsWidgetBusy}" VerticalAlignment="Center" />
+                  <ctl:BusyBar IsIndeterminate="True" Width="60" IsVisible="{Binding IsWidgetBusy}" VerticalAlignment="Center" />
                   <Button Classes="accent" Content="{Binding WidgetInstallText}" Command="{Binding InstallWidgetCommand}" IsVisible="{Binding WidgetCanInstall}" IsEnabled="{Binding !IsWidgetBusy}" />
                   <Button Content="{l:T 'Remove'}" Command="{Binding RemoveWidgetCommand}" IsVisible="{Binding WidgetCanRemove}" IsEnabled="{Binding !IsWidgetBusy}" />
                 </StackPanel>

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
              xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              x:Class="MC1.Windows.Views.CoreScopeView"
@@ -19,7 +20,7 @@
       <DockPanel>
         <!-- Loading line: always takes its 3 pixels so the page doesn't jump while it loads -->
         <Border DockPanel.Dock="Bottom" Height="3">
-          <ProgressBar IsIndeterminate="True" Height="3" MinHeight="3" CornerRadius="0" IsVisible="{Binding IsLoading}" />
+          <ctl:BusyBar IsIndeterminate="True" Height="3" MinHeight="3" CornerRadius="0" IsVisible="{Binding IsLoading}" />
         </Border>
         <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="10,5,10,4">
           <Button Classes="icon" Command="{Binding BackCommand}" ToolTip.Tip="{l:T 'Back'}">

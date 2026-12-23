@@ -19,6 +19,7 @@ Prepared 2026-12-22 with .NET SDK 10.0.405 / .NET 10.0.16. This release updates 
   - MECP against the protocol's own test suite, coordinates as map apps write them, CLI completion for firmware 1.19;
   - moving a 1.2.0 database to schema v4, and backups with the Watchlist and quick replies.
 - **Headless screenshot harness** (`tests/MC1.Windows.Screens`): all 101 screens in English (dark) with the text-overflow check, and the new screens also in light and in German. No exceptions. The only text that doesn't fit is the RX log's packet details, which scroll. The screens were reviewed by eye.
+- **Idle CPU use** (issue #1), measured on a virtual screen with software drawing, as a share of one CPU core. After the sync bar was shown for 3 seconds, 1.2.0 stayed at about 42% (about 60% in a bigger window, 23% in a smaller one, 2-4% minimised) and 1.3.0 is at 0-1%. The x64 Windows build under Wine went from about 47 drawn frames a second to none. Not measured on a Windows PC.
 - **Translations**: 252 new strings in each of German, Spanish, French, Italian, Dutch, Polish and Portuguese; many come from MeshCore One's own translations, the rest were written for this release. No keys are missing.
 - **Data and privacy**:
   - 1.2.0 databases are updated in place to schema v4; existing data is kept. Going back to 1.2.0 with an updated database wasn't tested, so make a backup first if you might want to.

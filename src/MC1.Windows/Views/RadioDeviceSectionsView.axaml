@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
              xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              x:Class="MC1.Windows.Views.RadioDeviceSectionsView"
@@ -25,7 +26,7 @@
               <TextBlock Classes="hint" Text="{l:T 'The radio joins this network after a reboot.'}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <ProgressBar IsIndeterminate="True" Width="40" MinWidth="40" IsVisible="{Binding WifiBusy}" VerticalAlignment="Center" />
+              <ctl:BusyBar IsIndeterminate="True" Width="40" MinWidth="40" IsVisible="{Binding WifiBusy}" VerticalAlignment="Center" />
               <ToggleSwitch IsChecked="{Binding WifiEnabled}" IsEnabled="{Binding CanRunWifi}" OnContent="" OffContent="" />
             </StackPanel>
           </Grid>
@@ -82,7 +83,7 @@
           <Button Grid.Column="1" Classes="danger" Command="{Binding PowerOffCommand}" IsEnabled="{Binding CanPowerOff}" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Classes="small" Data="{StaticResource Icon.Power}" IsVisible="{Binding !PoweringOff}" />
-              <ProgressBar IsIndeterminate="True" Width="14" MinWidth="14" IsVisible="{Binding PoweringOff}" VerticalAlignment="Center" />
+              <ctl:BusyBar IsIndeterminate="True" Width="14" MinWidth="14" IsVisible="{Binding PoweringOff}" VerticalAlignment="Center" />
               <TextBlock Text="{l:T 'Power off…'}" />
             </StackPanel>
           </Button>

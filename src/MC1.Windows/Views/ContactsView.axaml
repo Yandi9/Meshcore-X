@@ -120,7 +120,7 @@
                           <StackPanel Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
                             <TextBlock Text="{Binding Detail}" Classes="caption" TextTrimming="CharacterEllipsis" Classes.error="{Binding HasFailed}" ToolTip.Tip="{Binding Detail}" />
-                            <ProgressBar IsIndeterminate="True" Height="2" MinHeight="2" Margin="0,2,0,0" IsVisible="{Binding IsBusy}" />
+                            <ctl:BusyBar IsIndeterminate="True" Height="2" MinHeight="2" Margin="0,2,0,0" IsVisible="{Binding IsBusy}" />
                           </StackPanel>
                           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" IsVisible="{Binding HasBattery}">
                             <Panel>

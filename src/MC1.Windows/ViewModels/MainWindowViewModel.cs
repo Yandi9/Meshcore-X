@@ -221,7 +221,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         };
         IsBusy = c.Status is LinkStatus.Connecting or LinkStatus.Syncing;
         IsSyncing = c.Sync is not null;
-        SyncIndeterminate = c.Sync is not { Total: > 0 };
+        SyncIndeterminate = c.Sync is { Total: <= 0 }; // off when nothing syncs: a hidden bar's animation would keep the window drawing
         SyncProgress = c.Sync is { Total: > 0 } s ? 100.0 * s.Current / s.Total : 0;
         ConnectButtonText = c.Status is LinkStatus.Ready or LinkStatus.Syncing or LinkStatus.Connecting or LinkStatus.Reconnecting ? L.T("Disconnect") : L.T("Connect");
         var pct = c.BatteryPercent;

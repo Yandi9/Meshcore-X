@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="using:MC1.Windows.Controls"
         xmlns:l="using:MC1.Windows.Localization"
              xmlns:vm="using:MC1.Windows.ViewModels"
              xmlns:u="using:MC1.Core.Utilities"
@@ -88,7 +89,7 @@
     <Grid ColumnDefinitions="*,Auto">
       <TextBlock Text="{l:T 'You can change all of this later on the Radio page.'}" Classes="caption" VerticalAlignment="Center" TextWrapping="Wrap" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-        <ProgressBar IsIndeterminate="True" Width="60" IsVisible="{Binding Busy}" VerticalAlignment="Center" />
+        <ctl:BusyBar IsIndeterminate="True" Width="60" IsVisible="{Binding Busy}" VerticalAlignment="Center" />
         <Button Content="{l:T 'Skip for now'}" Command="{Binding SkipCommand}" IsEnabled="{Binding !Busy}"
                 ToolTip.Tip="{l:T 'Finish without changing the radio. You can set it up later on the Radio page.'}" />
         <Button Classes="accent" Content="{l:T 'Apply to radio'}" Command="{Binding ApplyCommand}" IsEnabled="{Binding !Busy}" />

@@ -30,6 +30,7 @@ Brings the Windows app up to date with MeshCore One 1.9.0 (from 1.7.1; this cove
 - MECP 1.4.1: numbers next to each other and all valid formats are read correctly.
 
 **Fixed**
+- High CPU use with nothing going on ([#1](https://github.com/Yandi9/Meshcore-X/issues/1)): a hidden busy bar kept animating after the first sync and redrew the window all the time. Busy bars now only animate while they can be seen.
 - Current readings of sensors that measure both directions show as negative instead of about 65.5 A.
 - Packets of channels that were just added or changed are decrypted in the RX log right after connecting.
 - Link previews never fetch addresses inside your own network.

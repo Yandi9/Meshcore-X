@@ -356,6 +356,14 @@ impl Ui {
         }
     }
 
+    /// Fills the text field and puts the cursor at the end.
+    fn put_draft(&self, text: SharedString) {
+        let d = self.data();
+        d.set_draft_bytes(text.len() as i32);
+        d.set_draft(text);
+        d.set_draft_put(d.get_draft_put().wrapping_add(1));
+    }
+
     fn open_chat(self: &Rc<Self>, chat: Chat) {
         let d = self.data();
         if self.chat.get() == Some(chat) {
@@ -383,7 +391,8 @@ impl Ui {
         d.set_chat_icon(icon);
         d.set_chat_colour(colour(rgb));
         d.set_chat_is_channel(matches!(chat, Chat::Channel(_)));
-        d.set_draft(self.drafts.borrow().get(&chat).cloned().unwrap_or_default());
+        let draft = self.drafts.borrow().get(&chat).cloned().unwrap_or_default();
+        self.put_draft(draft);
         self.show_messages();
         d.set_chat(view::chat_number(chat));
         d.set_chat_open(true);
@@ -547,7 +556,7 @@ fn wire(ui: &Rc<Ui>) {
         };
         let start = text::reply_prefix(&to.unwrap_or_default(), &m.text);
         let draft = format!("{start}{}", u.data().get_draft());
-        u.data().set_draft(draft.into());
+        u.put_draft(draft.into());
     });
     on!(on_send_again |u, id| u.check(u.app.send_again(id.into())));
     on!(on_delete_message |u, id| u.check(u.app.delete_message(id.into())));

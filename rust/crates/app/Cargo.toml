@@ -21,3 +21,4 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 [build-dependencies]
 slint-build = "1.19"
 
+winresource = "0.1"

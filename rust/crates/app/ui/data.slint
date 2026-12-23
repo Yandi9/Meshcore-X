@@ -96,6 +96,9 @@ export global Data {
     in property <[MessageItem]> messages;
     in property <bool> has-earlier;
     in-out property <string> draft;
+    // Counts up when the app put a text there, which is to be continued at its end.
+    in property <int> draft-put;
+    in property <int> draft-bytes;
     in property <[string]> emoji;
     in-out property <string> chat-search;
     in-out property <int> chat-filter;

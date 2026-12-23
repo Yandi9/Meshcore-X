@@ -286,6 +286,11 @@ component Composer inherits HorizontalLayout {
     public function focus-input() {
         input.focus();
     }
+    property <int> put: Data.draft-put;
+    changed put => {
+        input.focus();
+        input.set-selection-offsets(Data.draft-bytes, Data.draft-bytes);
+    }
 
     Rectangle {
         horizontal-stretch: 1;
@@ -420,11 +425,14 @@ component Messages inherits ScrollView {
         stick = self.content-y <= bottom + 30px;
     }
 
-    VerticalLayout {
+    // As high as the messages, and at least the window, so that a few messages are at the bottom.
+    content-height: max(self.visible-height, column.preferred-height);
+    column := VerticalLayout {
+        width: root.visible-width;
+        height: root.content-height;
         alignment: end;
         padding-top: 10px;
         padding-bottom: 4px;
-        min-height: root.visible-height;
         if Data.has-earlier: HorizontalLayout {
             alignment: center;
             padding-bottom: 8px;
@@ -534,7 +542,7 @@ component Conversation inherits VerticalLayout {
 
 export component ChatsPage inherits HorizontalLayout {
     Rectangle {
-        width: min(340px, max(260px, root.width * 0.32));
+        width: min(340px, max(300px, root.width * 0.32));
         background: Theme.surface;
         VerticalLayout {
             VerticalLayout {

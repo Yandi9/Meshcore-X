@@ -152,7 +152,11 @@ struct Wifi {
 
 impl Wifi {
     fn open(host: &str, port: u16, mut sink: Sink) -> Result<Self, String> {
-        let failed = |e: std::io::Error| format!("Could not connect to {host}:{port}: {e}");
+        // Without the system's error number, which helps nobody.
+        let failed = |e: std::io::Error| {
+            let e = e.to_string();
+            format!("Could not connect to {host}:{port}: {}", e.split(" (os error").next().unwrap_or(&e))
+        };
         let mut last = None;
         let stream = (host, port)
             .to_socket_addrs()

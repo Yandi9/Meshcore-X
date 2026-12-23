@@ -1,0 +1,357 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Data, ContactItem } from "data.slint";
+import { Avatar, Button, Card, Chip, Dialog, Empty, FactRow, Field, Heading, Icon, IconButton, Icons, PageTitle, Theme } from "widgets.slint";
+
+global Kinds {
+    public pure function colour(kind: int) -> color {
+        kind == 2 ? Theme.repeater : kind == 3 ? Theme.room : kind == 4 ? Theme.sensor : Theme.bubble
+    }
+}
+
+component ContactRow inherits Rectangle {
+    in property <ContactItem> item;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 54px;
+    accessible-role: list-item;
+    accessible-label: item.name + ", " + item.detail;
+    accessible-item-selected: selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height - 2px;
+        border-radius: 7px;
+        background: root.selected ? Theme.selection : touch.has-hover ? Theme.hover : transparent;
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                size: 36px;
+                colour: Kinds.colour(root.item.kind);
+                icon: Icons.contact(root.item.kind);
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 5px;
+                alignment: start;
+                Text {
+                    text: root.item.name;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                if root.item.favorite: VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        size: 14px;
+                        source: Icons.star;
+                        colorize: Theme.warning;
+                    }
+                }
+            }
+            Text {
+                text: root.item.detail;
+                font-size: 12px;
+                color: Theme.text-2;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.item.when;
+            font-size: 12px;
+            color: Theme.text-3;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Details inherits ScrollView {
+    content-width: self.visible-width;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 16px;
+            Avatar {
+                size: 60px;
+                colour: Kinds.colour(Data.person.kind);
+                icon: Icons.contact(Data.person.kind);
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Data.person.name;
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: Data.person.detail;
+                    color: Theme.text-2;
+                    overflow: elide;
+                }
+            }
+        }
+        if Data.person-heard-only: HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Button {
+                primary: true;
+                icon: Icons.plus;
+                text: @tr("Add to contacts");
+                enabled: Data.can-write && !Data.working;
+                clicked => {
+                    Data.add-contact();
+                }
+            }
+        }
+        if !Data.person-heard-only: HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            if Data.person.kind == 1: Button {
+                primary: true;
+                icon: Icons.message;
+                text: @tr("Message");
+                clicked => {
+                    Data.message-contact();
+                }
+            }
+            Button {
+                icon: Data.person.favorite ? Icons.star : Icons.star-outline;
+                text: Data.person.favorite ? @tr("Unfavorite") : @tr("Favorite");
+                enabled: Data.can-write && !Data.working;
+                clicked => {
+                    Data.favorite-contact(!Data.person.favorite);
+                }
+            }
+            Button {
+                icon: Icons.route;
+                text: @tr("Reset path");
+                enabled: Data.can-write && !Data.working;
+                clicked => {
+                    Data.reset-path();
+                }
+            }
+            Button {
+                icon: Icons.link;
+                text: @tr("Copy link");
+                clicked => {
+                    Data.share-contact();
+                }
+            }
+            Button {
+                icon: Icons.delete;
+                danger: true;
+                text: @tr("Remove");
+                enabled: Data.can-write && !Data.working;
+                clicked => {
+                    Data.dialog = 5;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Heading {
+                text: @tr("DETAILS");
+            }
+            Card {
+                for f in Data.person-facts: FactRow {
+                    label: f.label;
+                    value: f.value;
+                }
+            }
+        }
+    }
+}
+
+export component ContactsPage inherits HorizontalLayout {
+    Rectangle {
+        width: min(360px, max(280px, root.width * 0.34));
+        background: Theme.surface;
+        VerticalLayout {
+            VerticalLayout {
+                padding: 14px;
+                padding-bottom: 8px;
+                spacing: 10px;
+                HorizontalLayout {
+                    PageTitle {
+                        text: @tr("Contacts");
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        icon: Icons.refresh;
+                        label: @tr("Read contacts from the radio again");
+                        enabled: Data.can-write && !Data.working;
+                        clicked => {
+                            Data.refresh-contacts();
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.plus;
+                        icon-size: 24px;
+                        label: @tr("Add a contact");
+                        enabled: Data.can-write;
+                        clicked => {
+                            Data.dialog = 4;
+                        }
+                    }
+                }
+                Field {
+                    icon: Icons.search;
+                    placeholder: @tr("Search name or key");
+                    text <=> Data.contact-search;
+                    edited => {
+                        Data.filter-contacts();
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for name[i] in [@tr("All"), @tr("People"), @tr("Repeaters"), @tr("Others")]: Chip {
+                        text: name;
+                        selected: Data.contact-filter == i;
+                        clicked => {
+                            Data.contact-filter = i;
+                            Data.filter-contacts();
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for name[i] in [@tr("Favorites"), @tr("Heard, not added")]: Chip {
+                        text: name;
+                        selected: Data.contact-filter == i + 4;
+                        clicked => {
+                            Data.contact-filter = i + 4;
+                            Data.filter-contacts();
+                        }
+                    }
+                }
+            }
+            if Data.contacts.length > 0: ListView {
+                vertical-stretch: 1;
+                for c in Data.contacts: ContactRow {
+                    item: c;
+                    selected: Data.contact == c.id;
+                    clicked => {
+                        Data.show-contact(c.id);
+                    }
+                }
+            }
+            if Data.contacts.length == 0: Empty {
+                vertical-stretch: 1;
+                icon: Icons.contacts;
+                title: Data.contact-filter == 5 ? @tr("No new nodes heard") : @tr("No contacts here");
+            }
+            HorizontalLayout {
+                vertical-stretch: 0;
+                padding-left: 16px;
+                Text {
+                    height: 30px;
+                    text: Data.contacts-count;
+                    font-size: 12px;
+                    color: Theme.text-3;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.border;
+        }
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        if Data.contact != 0: Details { }
+        if Data.contact == 0: Empty {
+            icon: Icons.contacts;
+            title: @tr("Pick a contact");
+        }
+    }
+}
+
+export component AddContactDialog inherits Dialog {
+    title: @tr("Add a contact");
+    property <string> text;
+    function add() {
+        Data.add-contact-link(root.text);
+        root.close();
+    }
+    Text {
+        text: @tr("Paste the contact link someone sent you. Nodes your radio heard are under “Heard, not added”.");
+        color: Theme.text-2;
+        wrap: word-wrap;
+    }
+    Field {
+        first: true;
+        placeholder: "meshcore://contact/add?…";
+        edited(t) => {
+            root.text = t;
+        }
+        accepted => {
+            root.add();
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            primary: true;
+            text: @tr("Add");
+            enabled: root.text != "";
+            clicked => {
+                root.add();
+            }
+        }
+    }
+}
+
+export component RemoveContactDialog inherits Dialog {
+    title: @tr("Remove {}?", Data.person.name);
+    Text {
+        text: @tr("The radio forgets this contact. Your messages with it stay in this app and come back if you add it again.");
+        color: Theme.text-2;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: @tr("Cancel");
+            clicked => {
+                root.close();
+            }
+        }
+        Button {
+            text: @tr("Remove");
+            danger: true;
+            clicked => {
+                Data.remove-contact();
+                root.close();
+            }
+        }
+    }
+}

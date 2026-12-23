@@ -1,0 +1,570 @@
+// Colours, icons and the small parts all screens are made of.
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // The system's own choice doesn't show in the colour scheme, but in the colours that follow from it.
+    property <color> base: Palette.background;
+    out property <bool> dark: base.to-hsv().value < 0.5;
+    out property <color> accent: dark ? #3b7bff : #2463eb;
+    out property <color> bubble: #2463eb;
+    out property <color> background: dark ? #111418 : #f3f5f9;
+    out property <color> surface: dark ? #1a1e24 : #ffffff;
+    out property <color> sidebar: dark ? #0c0f12 : #e9edf4;
+    out property <color> border: dark ? #2a3038 : #dde2ea;
+    out property <color> field-border: dark ? #5b6573 : #98a2b1;
+    out property <color> text: dark ? #e9edf2 : #141a24;
+    out property <color> text-2: dark ? #a0aab8 : #5f6b7c;
+    out property <color> text-3: dark ? #8590a0 : #6d7788;
+    out property <color> bubble-in: dark ? #232830 : #ffffff;
+    out property <color> bubble-in-border: dark ? #2c323b : #e1e6ee;
+    out property <color> selection: dark ? #1e3257 : #dce7fd;
+    out property <color> hover: dark ? #20252c : #eef2f8;
+    out property <color> chip: dark ? #262b33 : #e9edf3;
+    out property <color> mention: dark ? #3a3120 : #fff4d6;
+    out property <color> success: #22a559;
+    out property <color> warning: #e5a00d;
+    out property <color> danger: dark ? #f0666a : #d3363c;
+    out property <color> repeater: #8b5cf6;
+    out property <color> room: #f59e0b;
+    out property <color> sensor: #14b8a6;
+}
+
+export global Icons {
+    out property <image> advert: @image-url("icons/advert.svg");
+    out property <image> alert: @image-url("icons/alert.svg");
+    out property <image> battery: @image-url("icons/battery.svg");
+    out property <image> bell-off: @image-url("icons/bell-off.svg");
+    out property <image> chat: @image-url("icons/chat.svg");
+    out property <image> check: @image-url("icons/check.svg");
+    out property <image> check-all: @image-url("icons/check-all.svg");
+    out property <image> clock: @image-url("icons/clock.svg");
+    out property <image> close: @image-url("icons/close.svg");
+    out property <image> contacts: @image-url("icons/contacts.svg");
+    out property <image> copy: @image-url("icons/copy.svg");
+    out property <image> delete: @image-url("icons/delete.svg");
+    out property <image> device: @image-url("icons/device.svg");
+    out property <image> down: @image-url("icons/down.svg");
+    out property <image> earth: @image-url("icons/earth.svg");
+    out property <image> emoji: @image-url("icons/emoji.svg");
+    out property <image> hash: @image-url("icons/hash.svg");
+    out property <image> hop: @image-url("icons/hop.svg");
+    out property <image> link: @image-url("icons/link.svg");
+    out property <image> lock: @image-url("icons/lock.svg");
+    out property <image> message: @image-url("icons/message.svg");
+    out property <image> more: @image-url("icons/more.svg");
+    out property <image> person: @image-url("icons/person.svg");
+    out property <image> pin: @image-url("icons/pin.svg");
+    out property <image> plus: @image-url("icons/plus.svg");
+    out property <image> radio: @image-url("icons/radio.svg");
+    out property <image> refresh: @image-url("icons/refresh.svg");
+    out property <image> repeat: @image-url("icons/repeat.svg");
+    out property <image> repeater: @image-url("icons/repeater.svg");
+    out property <image> reply: @image-url("icons/reply.svg");
+    out property <image> room: @image-url("icons/room.svg");
+    out property <image> route: @image-url("icons/route.svg");
+    out property <image> search: @image-url("icons/search.svg");
+    out property <image> send: @image-url("icons/send.svg");
+    out property <image> sensor: @image-url("icons/sensor.svg");
+    out property <image> settings: @image-url("icons/settings.svg");
+    out property <image> star: @image-url("icons/star.svg");
+    out property <image> star-outline: @image-url("icons/star-outline.svg");
+    out property <image> usb: @image-url("icons/usb.svg");
+    out property <image> wifi: @image-url("icons/wifi.svg");
+    public pure function contact(kind: int) -> image {
+        kind == 2 ? repeater : kind == 3 ? room : kind == 4 ? sensor : person
+    }
+}
+
+export component Icon inherits Image {
+    in property <length> size: 20px;
+    width: size;
+    height: size;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    colorize: Theme.text;
+    accessible-role: none;
+}
+
+// Anything that can be pressed, by mouse or keyboard.
+component Pressable inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <length> focus-radius: self.border-radius;
+    out property <bool> hover: touch.has-hover && enabled;
+    out property <bool> pressed: touch.pressed && enabled;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+    opacity: enabled ? 1 : 0.45;
+
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    if focus.has-focus: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        border-radius: root.focus-radius + 2px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+
+    @children
+}
+
+export component Button inherits Pressable {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> primary;
+    in property <bool> danger;
+    property <color> ink: primary ? white : danger ? Theme.danger : Theme.text;
+
+    label: text;
+    height: 34px;
+    border-radius: 6px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    background: primary ? Theme.bubble.darker(root.pressed ? 20% : root.hover ? 10% : 0%)
+        : root.pressed ? Theme.border : root.hover ? Theme.hover : Theme.chip;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                size: 17px;
+                source: root.icon;
+                colorize: root.ink;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.ink;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component IconButton inherits Pressable {
+    in property <image> icon;
+    in property <color> ink: Theme.text;
+    in property <length> icon-size: 20px;
+
+    width: 34px;
+    height: 34px;
+    border-radius: 6px;
+    background: root.pressed ? Theme.border : root.hover ? Theme.hover : transparent;
+    Icon {
+        size: root.icon-size;
+        source: root.icon;
+        colorize: root.ink;
+    }
+}
+
+export component Chip inherits Pressable {
+    in property <string> text;
+    in property <bool> selected;
+
+    label: text;
+    accessible-role: tab;
+    accessible-item-selected: selected;
+    height: 28px;
+    border-radius: 14px;
+    horizontal-stretch: 0;
+    background: selected ? Theme.bubble : root.hover ? Theme.border : Theme.chip;
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        Text {
+            text: root.text;
+            font-size: 13px;
+            vertical-alignment: center;
+            color: root.selected ? white : Theme.text;
+            accessible-role: none;
+        }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(text: string);
+    callback accepted(text: string);
+    // The cursor is in it as soon as it shows.
+    in property <bool> first;
+    init => {
+        if first {
+            input.focus();
+        }
+    }
+
+    accessible-role: text-input;
+    accessible-label: placeholder;
+    accessible-value: text;
+    accessible-enabled: enabled;
+    forward-focus: input;
+
+    height: 34px;
+    min-width: 80px;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.field-border;
+    background: Theme.surface;
+    opacity: enabled ? 1 : 0.5;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: root.text != "" && root.icon.width > 0 ? 4px : 10px;
+        spacing: 8px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon {
+                size: 17px;
+                source: root.icon;
+                colorize: Theme.text-3;
+            }
+        }
+        Rectangle {
+            clip: true;
+            horizontal-stretch: 1;
+            Text {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                text: root.text == "" && input.preedit-text == "" ? root.placeholder : "";
+                color: Theme.text-3;
+                overflow: elide;
+                accessible-role: none;
+            }
+            ContextMenuArea {
+                enabled: root.enabled;
+                Menu {
+                    MenuItem {
+                        title: @tr("Cut");
+                        enabled: input.has-selection;
+                        activated => { input.cut(); }
+                    }
+                    MenuItem {
+                        title: @tr("Copy");
+                        enabled: input.has-selection;
+                        activated => { input.copy(); }
+                    }
+                    MenuItem {
+                        title: @tr("Paste");
+                        activated => { input.paste(); }
+                    }
+                    MenuItem {
+                        title: @tr("Select all");
+                        activated => { input.select-all(); }
+                    }
+                }
+                input := TextInput {
+                    property <length> shift;
+                    x: shift;
+                    width: max(parent.width - shift, self.preferred-width);
+                    height: 100%;
+                    enabled: root.enabled;
+                    single-line: true;
+                    accessible-role: none;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: white;
+                    edited => {
+                        root.edited(self.text);
+                    }
+                    accepted => {
+                        root.accepted(self.text);
+                    }
+                    // Keeps the cursor in sight.
+                    cursor-position-changed(p) => {
+                        if p.x + shift < 0 {
+                            shift = min(0px, -p.x);
+                        } else if p.x + shift > parent.width - 2px {
+                            shift = parent.width - p.x - 2px;
+                        }
+                    }
+                }
+            }
+        }
+        if root.text != "" && root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            IconButton {
+                width: 26px;
+                height: 26px;
+                icon: Icons.close;
+                icon-size: 15px;
+                ink: Theme.text-2;
+                label: @tr("Clear");
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                }
+            }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> on;
+    callback toggled(on: bool);
+    function toggle() {
+        on = !on;
+        toggled(on);
+    }
+
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: on ? 0px : 1px;
+    border-color: Theme.field-border;
+    background: on ? Theme.accent : Theme.surface;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => {
+        toggle();
+    }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 4px : 4px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.on ? white : Theme.text-3;
+        animate x { duration: 120ms; }
+    }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.toggle();
+            }
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 14px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+export component Avatar inherits Rectangle {
+    in property <length> size: 40px;
+    in property <color> colour;
+    in property <image> icon;
+    in property <string> initials;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: colour;
+    if initials == "": Icon {
+        size: root.size * 0.56;
+        source: root.icon;
+        colorize: white;
+    }
+    if initials != "": Text {
+        text: root.initials;
+        color: white;
+        font-weight: 700;
+        font-size: root.size * 0.38;
+        accessible-role: none;
+    }
+}
+
+export component PageTitle inherits Text {
+    font-size: 20px;
+    font-weight: 700;
+    color: Theme.text;
+    vertical-alignment: center;
+    accessible-role: text;
+}
+
+export component Heading inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Theme.text-2;
+    accessible-role: text;
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+        @children
+    }
+}
+
+// A name on the left and something on the right.
+export component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <length> label-width: 170px;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        width: root.label-width;
+        Text {
+            text: root.label;
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            font-size: 12px;
+            color: Theme.text-3;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+export component FactRow inherits Row {
+    in property <string> value;
+    Text {
+        text: root.value;
+        color: Theme.text;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+}
+
+// Nothing here yet: what to do about it.
+export component Empty inherits VerticalLayout {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> text;
+    alignment: center;
+    spacing: 8px;
+    padding: 24px;
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            size: 44px;
+            source: root.icon;
+            colorize: Theme.text-3;
+        }
+    }
+    Text {
+        text: root.title;
+        font-size: 17px;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.text != "": Text {
+        text: root.text;
+        color: Theme.text-2;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+// Covers the window; a click beside it or Esc closes it.
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <length> dialog-width: 460px;
+    callback close();
+
+    background: #00000080;
+    TouchArea {
+        clicked => {
+            root.close();
+        }
+        scroll-event(_) => {
+            accept
+        }
+    }
+    init => {
+        keys.focus();
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            width: min(root.dialog-width, root.width - 32px);
+            height: min(self.preferred-height, root.height - 32px);
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.surface;
+            TouchArea { }
+            VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                HorizontalLayout {
+                    PageTitle {
+                        text: root.title;
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        icon: Icons.close;
+                        label: @tr("Close");
+                        clicked => {
+                            root.close();
+                        }
+                    }
+                }
+                @children
+            }
+        }
+    }
+}

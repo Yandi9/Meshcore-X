@@ -1,0 +1,705 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Data, ChatItem, MessageItem } from "data.slint";
+import { Avatar, Button, Card, Chip, Dialog, Empty, Field, Icon, IconButton, Icons, PageTitle, Theme } from "widgets.slint";
+
+component ChatRow inherits Rectangle {
+    in property <ChatItem> item;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 58px;
+    accessible-role: list-item;
+    accessible-label: item.name + (item.unread != "" ? ", " + item.unread + " " + @tr("unread") : "") + ", " + item.preview;
+    accessible-item-selected: selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height - 2px;
+        border-radius: 7px;
+        background: root.selected ? Theme.selection : touch.has-hover ? Theme.hover : transparent;
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                colour: root.item.colour;
+                initials: root.item.initials;
+                icon: root.item.icon == 1 ? Icons.earth : root.item.icon == 2 ? Icons.hash : Icons.lock;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.item.name;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.item.muted: VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        size: 14px;
+                        source: Icons.bell-off;
+                        colorize: Theme.text-3;
+                    }
+                }
+                Text {
+                    text: root.item.time;
+                    font-size: 12px;
+                    color: Theme.text-3;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.item.preview;
+                    font-size: 13px;
+                    color: Theme.text-2;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if root.item.unread != "": Rectangle {
+                    height: 18px;
+                    min-width: 18px;
+                    border-radius: 9px;
+                    background: root.item.muted && !root.item.mention ? Theme.text-3 : Theme.bubble;
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        Text {
+                            text: (root.item.mention ? "@ " : "") + root.item.unread;
+                            color: white;
+                            font-size: 11px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Bubble inherits VerticalLayout {
+    in property <MessageItem> m;
+    in property <length> room;
+    property <color> small: m.mine ? #ffffffd0 : Theme.text-2;
+
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-bottom: 6px;
+    spacing: 3px;
+
+    if m.day != "": HorizontalLayout {
+        alignment: center;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Rectangle {
+            height: 22px;
+            border-radius: 11px;
+            background: Theme.chip;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text {
+                    text: root.m.day;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text-2;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    if m.sender != "": HorizontalLayout {
+        padding-left: 10px;
+        Text {
+            text: root.m.sender;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.m.colour;
+            overflow: elide;
+        }
+    }
+    HorizontalLayout {
+        alignment: root.m.mine ? end : start;
+        ContextMenuArea {
+            Menu {
+                Menu {
+                    title: @tr("React");
+                    for e in Data.emoji: MenuItem {
+                        title: e;
+                        activated => {
+                            Data.react(root.m.id, e);
+                        }
+                    }
+                }
+                MenuItem {
+                    title: @tr("Reply");
+                    activated => {
+                        Data.reply(root.m.id);
+                    }
+                }
+                MenuItem {
+                    title: @tr("Copy text");
+                    activated => {
+                        Data.copy-message(root.m.id);
+                    }
+                }
+                if root.m.link != "": MenuItem {
+                    title: @tr("Open link");
+                    activated => {
+                        Data.open-link(root.m.link);
+                    }
+                }
+                if root.m.mine: MenuItem {
+                    title: @tr("Send again");
+                    activated => {
+                        Data.send-again(root.m.id);
+                    }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Delete");
+                    activated => {
+                        Data.delete-message(root.m.id);
+                    }
+                }
+            }
+            Rectangle {
+                max-width: root.room * 0.74;
+                border-radius: 12px;
+                border-width: root.m.mine ? 0px : 1px;
+                border-color: Theme.bubble-in-border;
+                background: root.m.mine ? Theme.bubble : root.m.mention ? Theme.mention : Theme.bubble-in;
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 3px;
+                    Text {
+                        text: root.m.text;
+                        font-size: 14px;
+                        color: root.m.mine ? white : Theme.text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 6px;
+                        if root.m.repeats > 0: HorizontalLayout {
+                            spacing: 2px;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    size: 13px;
+                                    source: Icons.repeat;
+                                    colorize: root.small;
+                                }
+                            }
+                            Text {
+                                text: root.m.repeats;
+                                font-size: 11px;
+                                color: root.small;
+                                accessible-label: @tr("Repeated {} times", root.m.repeats);
+                            }
+                        }
+                        Text {
+                            text: root.m.info;
+                            font-size: 11px;
+                            color: root.small;
+                        }
+                        if root.m.mark > 0: VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                size: 14px;
+                                source: root.m.mark == 1 ? Icons.clock : root.m.mark == 2 ? Icons.check : root.m.mark == 3 ? Icons.check-all : Icons.alert;
+                                colorize: white;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if m.reactions.length > 0: HorizontalLayout {
+        alignment: root.m.mine ? end : start;
+        spacing: 4px;
+        for r in root.m.reactions: Rectangle {
+            height: 22px;
+            border-radius: 11px;
+            border-width: 1px;
+            border-color: r.mine ? Theme.accent : Theme.border;
+            background: r.mine ? Theme.selection : Theme.surface;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: r.text;
+                    font-size: 12px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    if m.status != "": Text {
+        text: root.m.status;
+        font-size: 12px;
+        horizontal-alignment: right;
+        color: root.m.mark == 4 ? Theme.danger : Theme.text-3;
+    }
+}
+
+component Composer inherits HorizontalLayout {
+    padding: 12px;
+    padding-top: 6px;
+    spacing: 8px;
+    property <int> left: Data.room-left(input.text, Data.chat);
+
+    function send() {
+        if Data.can-write && left >= 0 && input.text != "" {
+            Data.send(input.text);
+        }
+    }
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+        height: min(140px, max(44px, input.preferred-height + 24px));
+        border-radius: 14px;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: left < 0 ? Theme.danger : input.has-focus ? Theme.accent : Theme.field-border;
+        background: Theme.surface;
+
+        Text {
+            x: 15px;
+            y: 12px;
+            width: parent.width - 30px;
+            text: input.text == "" && input.preedit-text == "" ? (Data.can-write ? @tr("Message") : @tr("Connect to the radio to write")) : "";
+            color: Theme.text-3;
+            overflow: elide;
+            accessible-role: none;
+        }
+        area := Flickable {
+            x: 15px;
+            y: 12px;
+            width: parent.width - 30px - (count.visible ? count.width + 6px : 0px);
+            height: parent.height - 24px;
+            content-width: self.width;
+            content-height: max(self.height, input.preferred-height);
+            ContextMenuArea {
+                Menu {
+                    MenuItem {
+                        title: @tr("Cut");
+                        enabled: input.has-selection;
+                        activated => { input.cut(); }
+                    }
+                    MenuItem {
+                        title: @tr("Copy");
+                        enabled: input.has-selection;
+                        activated => { input.copy(); }
+                    }
+                    MenuItem {
+                        title: @tr("Paste");
+                        activated => { input.paste(); }
+                    }
+                    MenuItem {
+                        title: @tr("Select all");
+                        activated => { input.select-all(); }
+                    }
+                }
+                input := TextInput {
+                    text <=> Data.draft;
+                    enabled: Data.can-write;
+                    single-line: false;
+                    wrap: word-wrap;
+                    font-size: 14px;
+                    color: Theme.text;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: white;
+                    accessible-role: text-input;
+                    accessible-label: @tr("Message");
+                    key-pressed(e) => {
+                        if e.text == Key.Return && !e.modifiers.shift {
+                            root.send();
+                            return accept;
+                        }
+                        reject
+                    }
+                    cursor-position-changed(p) => {
+                        if p.y + area.content-y < 0 {
+                            area.content-y = -p.y;
+                        } else if p.y + 20px + area.content-y > area.height {
+                            area.content-y = min(0px, area.height - p.y - 20px);
+                        }
+                    }
+                }
+            }
+        }
+        // How much fits, once it gets tight.
+        count := Text {
+            visible: root.left < 30;
+            x: parent.width - self.width - 14px;
+            y: parent.height - self.height - 8px;
+            text: root.left;
+            font-size: 12px;
+            color: root.left < 0 ? Theme.danger : Theme.text-3;
+        }
+    }
+    VerticalLayout {
+        alignment: end;
+        padding-bottom: 2px;
+        IconButton {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: self.pressed ? Theme.bubble.darker(20%) : self.hover ? Theme.bubble.darker(10%) : Theme.bubble;
+            ink: white;
+            icon: Icons.send;
+            label: @tr("Send");
+            enabled: Data.can-write && root.left >= 0 && input.text != "";
+            clicked => {
+                root.send();
+            }
+        }
+    }
+}
+
+component Messages inherits ScrollView {
+    // Stays at the newest message, unless the user went up to read.
+    in-out property <bool> stick: true;
+    property <length> height-before;
+    property <length> bottom: min(0px, self.visible-height - self.content-height);
+
+    public function to-end() {
+        stick = true;
+        self.content-y = bottom;
+    }
+    function settle() {
+        if height-before > 0 {
+            // Older messages came in above: what was on screen stays there.
+            self.content-y -= self.content-height - height-before;
+            height-before = 0;
+        } else if stick {
+            self.content-y = bottom;
+        }
+    }
+
+    content-width: self.visible-width;
+    changed content-height => {
+        settle();
+    }
+    changed visible-height => {
+        settle();
+    }
+    scrolled => {
+        stick = self.content-y <= bottom + 30px;
+    }
+
+    VerticalLayout {
+        alignment: end;
+        padding-top: 10px;
+        padding-bottom: 4px;
+        min-height: root.visible-height;
+        if Data.has-earlier: HorizontalLayout {
+            alignment: center;
+            padding-bottom: 8px;
+            Button {
+                text: @tr("Show earlier messages");
+                clicked => {
+                    root.height-before = root.content-height;
+                    root.stick = false;
+                    Data.show-earlier();
+                }
+            }
+        }
+        for m in Data.messages: Bubble {
+            m: m;
+            room: root.visible-width;
+        }
+    }
+}
+
+component Conversation inherits VerticalLayout {
+    Rectangle {
+        height: 60px;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Avatar {
+                    size: 38px;
+                    colour: Data.chat-colour;
+                    initials: Data.chat-initials;
+                    icon: Data.chat-icon == 1 ? Icons.earth : Data.chat-icon == 2 ? Icons.hash : Icons.lock;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: Data.chat-name;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: Data.chat-detail;
+                    font-size: 12px;
+                    color: Theme.text-2;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                more := ContextMenuArea {
+                    Menu {
+                        MenuItem {
+                            title: Data.chat-muted ? @tr("Unmute") : @tr("Mute");
+                            activated => {
+                                Data.mute-chat(!Data.chat-muted);
+                            }
+                        }
+                        MenuItem {
+                            title: Data.chat-is-channel ? @tr("Copy channel link") : @tr("Copy contact link");
+                            activated => {
+                                Data.share-chat();
+                            }
+                        }
+                        if Data.chat-is-channel: MenuItem {
+                            title: @tr("Remove channel…");
+                            activated => {
+                                Data.dialog = 3;
+                            }
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.more;
+                        label: @tr("More");
+                        clicked => {
+                            more.show({ x: 0px, y: self.height });
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.border;
+        }
+    }
+    init => {
+        composer.focus-input();
+    }
+    list := Messages {
+        vertical-stretch: 1;
+        property <int> chat: Data.chat;
+        changed chat => {
+            self.to-end();
+            composer.focus-input();
+        }
+    }
+    composer := Composer {
+        vertical-stretch: 0;
+    }
+}
+
+export component ChatsPage inherits HorizontalLayout {
+    Rectangle {
+        width: min(340px, max(260px, root.width * 0.32));
+        background: Theme.surface;
+        VerticalLayout {
+            VerticalLayout {
+                padding: 14px;
+                padding-bottom: 8px;
+                spacing: 10px;
+                HorizontalLayout {
+                    PageTitle {
+                        text: @tr("Chats");
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        icon: Icons.plus;
+                        icon-size: 24px;
+                        label: @tr("Add a channel");
+                        enabled: Data.can-write;
+                        clicked => {
+                            Data.dialog = 2;
+                        }
+                    }
+                }
+                Field {
+                    icon: Icons.search;
+                    placeholder: @tr("Search chats");
+                    text <=> Data.chat-search;
+                    edited => {
+                        Data.filter-chats();
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for name[i] in [@tr("All"), @tr("Unread"), @tr("Direct"), @tr("Channels")]: Chip {
+                        text: name;
+                        selected: Data.chat-filter == i;
+                        clicked => {
+                            Data.chat-filter = i;
+                            Data.filter-chats();
+                        }
+                    }
+                }
+            }
+            if Data.chats.length > 0: ListView {
+                vertical-stretch: 1;
+                for c in Data.chats: ChatRow {
+                    item: c;
+                    selected: Data.chat-open && Data.chat == c.chat;
+                    clicked => {
+                        Data.open-chat(c.chat);
+                    }
+                }
+            }
+            if Data.chats.length == 0: Empty {
+                vertical-stretch: 1;
+                icon: Icons.chat;
+                title: Data.has-radio ? @tr("No chats here") : @tr("No radio yet");
+                text: Data.has-radio ? "" : @tr("Your channels and messages show here once a radio is connected.");
+            }
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.border;
+        }
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        if Data.chat-open: Conversation { }
+        if !Data.chat-open && Data.radio-name == "": Empty {
+            icon: Icons.radio;
+            title: @tr("Connect your radio");
+            text: @tr("By USB or WiFi. There's also a demo radio, to look around without one.");
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 8px;
+                Button {
+                    primary: true;
+                    text: @tr("Connect");
+                    clicked => {
+                        Data.look-for-ports();
+                        Data.dialog = 1;
+                    }
+                }
+            }
+        }
+        if !Data.chat-open && Data.radio-name != "": Empty {
+            icon: Icons.chat;
+            title: @tr("Pick a chat");
+            text: @tr("Messages to channels reach everyone who has them. Direct messages are for one person.");
+        }
+    }
+}
+
+export component AddChannelDialog inherits Dialog {
+    title: @tr("Add a channel");
+    property <int> kind;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        for name[i] in [@tr("Join"), @tr("New private channel"), @tr("Public")]: Chip {
+            text: name;
+            selected: root.kind == i;
+            clicked => {
+                root.kind = i;
+            }
+        }
+    }
+    Text {
+        text: root.kind == 0 ? @tr("Everyone who uses the same #name is on the same channel. You can also paste a channel link.")
+            : root.kind == 1 ? @tr("Only people you give the channel link to can read along.")
+            : @tr("The channel all MeshCore radios start with.");
+        color: Theme.text-2;
+        wrap: word-wrap;
+    }
+    if root.kind != 2: Field {
+        first: true;
+        placeholder: root.kind == 0 ? @tr("#name or link") : @tr("Channel name");
+        accepted(t) => {
+            root.add(t);
+        }
+        edited(t) => {
+            root.text = t;
+        }
+    }
+    property <string> text;
+    function add(t: string) {
+        Data.add-channel(root.kind, t);
+        root.close();
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            primary: true;
+            text: root.kind == 1 ? @tr("Create") : @tr("Add");
+            enabled: root.kind == 2 || root.text != "";
+            clicked => {
+                root.add(root.text);
+            }
+        }
+    }
+}
+
+export component RemoveChannelDialog inherits Dialog {
+    title: @tr("Remove this channel?");
+    Text {
+        text: @tr("{} and its messages are removed from the radio and this app. To come back to a private channel you need its link.", Data.chat-name);
+        color: Theme.text-2;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: @tr("Cancel");
+            clicked => {
+                root.close();
+            }
+        }
+        Button {
+            text: @tr("Remove");
+            danger: true;
+            clicked => {
+                Data.remove-channel();
+                root.close();
+            }
+        }
+    }
+}

@@ -1,5 +1,23 @@
 [package]
 name = "meshcore-x"
+description = "MeshCore-X: a desktop app for MeshCore radios"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "build.rs"
+
+[features]
+default = ["gpu"]
+# Draws with the graphics card (Direct3D 12 on Windows); without one, or without this, the processor draws.
+gpu = ["slint/renderer-femtovg-wgpu"]
+
+[dependencies]
+mc-core = { path = "../core" }
+meshcore = { path = "../meshcore" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+open = "5"
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "1.19"
+

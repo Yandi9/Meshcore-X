@@ -1,0 +1,500 @@
+import { Palette, ScrollView, Spinner } from "std-widgets.slint";
+import { Data, Phase, ChatItem, MessageItem, ContactItem, Reaction, Fact, Port } from "data.slint";
+import { Button, Dialog, Field, Heading, Icon, IconButton, Icons, Theme } from "widgets.slint";
+import { ChatsPage, AddChannelDialog, RemoveChannelDialog } from "chats.slint";
+import { ContactsPage, AddContactDialog, RemoveContactDialog } from "contacts.slint";
+import { RadioPage, SettingsPage, RestartDialog } from "radio.slint";
+
+export { Data, Palette }
+
+component NavButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    in property <int> badge;
+    callback clicked();
+
+    height: 58px;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Rectangle {
+        x: 5px;
+        y: 2px;
+        width: parent.width - 10px;
+        height: parent.height - 4px;
+        border-radius: 7px;
+        background: root.selected ? Theme.selection : touch.has-hover ? Theme.hover : transparent;
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                size: 23px;
+                source: root.icon;
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: 11px;
+            color: Theme.text;
+            horizontal-alignment: center;
+            accessible-role: none;
+        }
+    }
+    if root.badge > 0: Rectangle {
+        x: parent.width / 2 + 5px;
+        y: 7px;
+        height: 16px;
+        width: max(16px, count.preferred-width + 8px);
+        border-radius: 8px;
+        background: Theme.danger;
+        count := Text {
+            text: root.badge > 99 ? "99+" : root.badge;
+            font-size: 10px;
+            font-weight: 700;
+            color: white;
+            accessible-role: none;
+        }
+    }
+}
+
+component ConnectChoice inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> detail;
+    callback clicked();
+    height: 48px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.accent : Theme.border;
+    background: touch.has-hover ? Theme.hover : Theme.background;
+    accessible-role: button;
+    accessible-label: text + (detail != "" ? ", " + detail : "");
+    accessible-action-default => {
+        root.clicked();
+    }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                colorize: Theme.accent;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        Text {
+            text: root.detail;
+            color: Theme.text-2;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+component ConnectDialog inherits Dialog {
+    title: @tr("Connect a radio");
+    property <bool> bad-address;
+    property <string> address;
+    function wifi() {
+        if Data.connect-wifi(root.address) {
+            root.close();
+        } else {
+            root.bad-address = true;
+        }
+    }
+
+    if Data.recent.length > 0: VerticalLayout {
+        spacing: 6px;
+        Heading {
+            text: @tr("USED BEFORE");
+        }
+        for r[i] in Data.recent: ConnectChoice {
+            icon: Icons.radio;
+            text: r;
+            clicked => {
+                Data.connect-recent(i);
+                root.close();
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            Heading {
+                text: @tr("USB");
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            IconButton {
+                width: 26px;
+                height: 26px;
+                icon: Icons.refresh;
+                icon-size: 16px;
+                label: @tr("Look for ports again");
+                clicked => {
+                    Data.look-for-ports();
+                }
+            }
+        }
+        for p in Data.ports: ConnectChoice {
+            icon: Icons.usb;
+            text: p.name;
+            detail: p.detail;
+            clicked => {
+                Data.connect-usb(p.name);
+                root.close();
+            }
+        }
+        if Data.ports.length == 0: Text {
+            text: @tr("No USB radio found. Plug it in, then look again.");
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Heading {
+            text: @tr("WIFI");
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Field {
+                horizontal-stretch: 1;
+                placeholder: @tr("Address, such as 192.168.1.50");
+                edited(t) => {
+                    root.address = t;
+                    root.bad-address = false;
+                }
+                accepted => {
+                    root.wifi();
+                }
+            }
+            Button {
+                text: @tr("Connect");
+                enabled: root.address != "";
+                clicked => {
+                    root.wifi();
+                }
+            }
+        }
+        if root.bad-address: Text {
+            text: @tr("That isn't an address. Write it like 192.168.1.50 or radio.local:5000.");
+            color: Theme.danger;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        Heading {
+            text: @tr("WITHOUT A RADIO");
+        }
+        ConnectChoice {
+            icon: Icons.radio;
+            text: @tr("Demo radio");
+            detail: @tr("Try the app; nothing is sent");
+            clicked => {
+                Data.connect-demo();
+                root.close();
+            }
+        }
+    }
+    Text {
+        text: @tr("Bluetooth isn't in this version yet.");
+        font-size: 12px;
+        color: Theme.text-3;
+        wrap: word-wrap;
+    }
+}
+
+component StatusBar inherits Rectangle {
+    callback connect();
+    height: 36px;
+    background: Theme.surface;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 9px;
+                height: 9px;
+                border-radius: 4.5px;
+                background: Data.phase == Phase.ready ? Theme.success : Data.phase == Phase.failed ? Theme.danger
+                    : Data.phase == Phase.offline ? Theme.text-3 : Theme.warning;
+            }
+        }
+        if Data.radio-name != "": Text {
+            text: Data.radio-name;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: Data.state;
+            font-size: 13px;
+            color: Data.phase == Phase.failed ? Theme.danger : Theme.text-2;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if Data.battery != "": HorizontalLayout {
+            spacing: 4px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    size: 15px;
+                    source: Icons.battery;
+                    colorize: Theme.text-2;
+                }
+            }
+            Text {
+                text: Data.battery;
+                font-size: 13px;
+                color: Theme.text-2;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                height: 26px;
+                primary: Data.phase == Phase.offline || Data.phase == Phase.failed;
+                text: self.primary ? @tr("Connect") : Data.phase == Phase.ready ? @tr("Disconnect") : @tr("Stop");
+                clicked => {
+                    if self.primary {
+                        root.connect();
+                    } else {
+                        Data.disconnect();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "MeshCore-X";
+    icon: @image-url("AppIcon256.png");
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 720px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-size: 14px;
+
+    property <int> page: Data.page;
+    changed page => {
+        Data.page-changed();
+    }
+
+    // The only way to the clipboard is through a text field.
+    public function copy(text: string) {
+        clip.text = text;
+        clip.select-all();
+        clip.copy();
+    }
+    Rectangle {
+        width: 0px;
+        height: 0px;
+        clip: true;
+        clip := TextInput {
+            enabled: false;
+            accessible-role: none;
+        }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: 76px;
+                background: Theme.sidebar;
+                VerticalLayout {
+                    padding-top: 12px;
+                    alignment: start;
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-bottom: 12px;
+                        Image {
+                            width: 36px;
+                            height: 36px;
+                            source: @image-url("AppIcon256.png");
+                            accessible-role: none;
+                        }
+                    }
+                    NavButton {
+                        icon: Icons.chat;
+                        text: @tr("Chats");
+                        badge: Data.unread;
+                        selected: Data.page == 0;
+                        clicked => {
+                            Data.page = 0;
+                        }
+                    }
+                    NavButton {
+                        icon: Icons.contacts;
+                        text: @tr("Contacts");
+                        selected: Data.page == 1;
+                        clicked => {
+                            Data.page = 1;
+                        }
+                    }
+                    NavButton {
+                        icon: Icons.radio;
+                        text: @tr("Radio");
+                        selected: Data.page == 2;
+                        clicked => {
+                            Data.page = 2;
+                        }
+                    }
+                    NavButton {
+                        icon: Icons.settings;
+                        text: @tr("Settings");
+                        selected: Data.page == 3;
+                        clicked => {
+                            Data.page = 3;
+                        }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.border;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                if Data.page == 0: ChatsPage { }
+                if Data.page == 1: ContactsPage { }
+                if Data.page == 2: RadioPage { }
+                if Data.page == 3: SettingsPage { }
+            }
+        }
+        StatusBar {
+            connect => {
+                Data.look-for-ports();
+                Data.dialog = 1;
+            }
+        }
+    }
+
+    if Data.dialog == 1: ConnectDialog {
+        close => {
+            Data.dialog = 0;
+        }
+    }
+    if Data.dialog == 2: AddChannelDialog {
+        close => {
+            Data.dialog = 0;
+        }
+    }
+    if Data.dialog == 3: RemoveChannelDialog {
+        close => {
+            Data.dialog = 0;
+        }
+    }
+    if Data.dialog == 4: AddContactDialog {
+        close => {
+            Data.dialog = 0;
+        }
+    }
+    if Data.dialog == 5: RemoveContactDialog {
+        close => {
+            Data.dialog = 0;
+        }
+    }
+    if Data.dialog == 6: RestartDialog {
+        close => {
+            Data.dialog = 0;
+        }
+    }
+
+    if Data.notice != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 52px;
+        width: min(self.preferred-width, parent.width - 40px);
+        height: self.preferred-height;
+        border-radius: 8px;
+        background: Theme.dark ? #3a424e : #27303d;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: #00000050;
+        accessible-role: text;
+        accessible-label: Data.notice;
+        HorizontalLayout {
+            padding: 11px;
+            padding-left: 16px;
+            padding-right: 16px;
+            Text {
+                text: Data.notice;
+                color: white;
+                wrap: word-wrap;
+                accessible-role: none;
+            }
+        }
+        TouchArea {
+            clicked => {
+                Data.notice = "";
+            }
+        }
+    }
+}

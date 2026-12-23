@@ -1,0 +1,365 @@
+import { ComboBox, ScrollView, SpinBox } from "std-widgets.slint";
+import { Data, Phase } from "data.slint";
+import { Button, Card, Chip, Dialog, Empty, FactRow, Field, Heading, Icon, Icons, PageTitle, Row, Theme, Toggle } from "widgets.slint";
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 6px;
+    Heading {
+        text: root.title;
+    }
+    Card {
+        @children
+    }
+}
+
+component Page inherits ScrollView {
+    in property <string> title;
+    content-width: self.visible-width;
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: min(720px, root.visible-width);
+            padding: 24px;
+            spacing: 20px;
+            alignment: start;
+            PageTitle {
+                text: root.title;
+                font-size: 22px;
+            }
+            @children
+        }
+    }
+}
+
+export component RadioPage inherits Rectangle {
+    property <bool> free: Data.phase == Phase.ready && !Data.working;
+
+    if !Data.has-radio: Empty {
+        icon: Icons.radio;
+        title: @tr("No radio connected");
+        text: @tr("Connect a radio to see and change its settings.");
+    }
+    if Data.has-radio: Page {
+        title: Data.radio-name;
+        Section {
+            title: @tr("IDENTITY");
+            Row {
+                label: @tr("Name");
+                hint: @tr("Others see it");
+                Field {
+                    text <=> Data.edit-name;
+                    placeholder: @tr("Name");
+                    horizontal-stretch: 1;
+                    accepted => {
+                        Data.save-name();
+                    }
+                }
+                Button {
+                    text: @tr("Save");
+                    enabled: root.free;
+                    clicked => {
+                        Data.save-name();
+                    }
+                }
+            }
+            Row {
+                label: @tr("Location");
+                hint: @tr("Latitude and longitude");
+                Field {
+                    text <=> Data.edit-lat;
+                    placeholder: @tr("Latitude");
+                    horizontal-stretch: 1;
+                }
+                Field {
+                    text <=> Data.edit-lon;
+                    placeholder: @tr("Longitude");
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: @tr("Save");
+                    enabled: root.free;
+                    clicked => {
+                        Data.save-place();
+                    }
+                }
+            }
+            Row {
+                label: @tr("Tell others");
+                hint: @tr("Sends an advert");
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Button {
+                        icon: Icons.advert;
+                        text: @tr("Nearby");
+                        enabled: root.free;
+                        clicked => {
+                            Data.send-advert(false);
+                        }
+                    }
+                    Button {
+                        icon: Icons.advert;
+                        text: @tr("Whole mesh");
+                        enabled: root.free;
+                        clicked => {
+                            Data.send-advert(true);
+                        }
+                    }
+                    Button {
+                        icon: Icons.copy;
+                        text: @tr("Copy public key");
+                        clicked => {
+                            Data.copy-key();
+                        }
+                    }
+                }
+            }
+        }
+        Section {
+            title: @tr("FREQUENCY AND POWER");
+            Text {
+                text: @tr("Everyone on your mesh has to use the same settings. Pick what your area uses.");
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            Row {
+                label: @tr("Preset");
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: Data.presets;
+                    current-index <=> Data.preset;
+                    selected => {
+                        Data.pick-preset(self.current-index);
+                    }
+                }
+            }
+            Row {
+                label: @tr("Frequency (MHz)");
+                Field {
+                    horizontal-stretch: 1;
+                    placeholder: @tr("Frequency (MHz)");
+                    text <=> Data.edit-mhz;
+                }
+            }
+            Row {
+                label: @tr("Bandwidth (kHz)");
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: Data.bandwidths;
+                    current-index <=> Data.edit-bandwidth;
+                }
+            }
+            Row {
+                label: @tr("Spreading factor");
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: ["SF5", "SF6", "SF7", "SF8", "SF9", "SF10", "SF11", "SF12"];
+                    current-index <=> Data.edit-spreading;
+                }
+            }
+            Row {
+                label: @tr("Coding rate");
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: ["4/5", "4/6", "4/7", "4/8"];
+                    current-index <=> Data.edit-coding;
+                }
+            }
+            Row {
+                label: @tr("Transmit power (dBm)");
+                hint: @tr("Up to {}", Data.max-power);
+                Field {
+                    horizontal-stretch: 1;
+                    placeholder: @tr("Transmit power (dBm)");
+                    text <=> Data.edit-power;
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    primary: true;
+                    text: @tr("Apply");
+                    enabled: root.free;
+                    clicked => {
+                        Data.save-radio();
+                    }
+                }
+            }
+        }
+        Section {
+            title: @tr("RECEPTION");
+            if Data.radio-stats.length == 0: Text {
+                text: @tr("Noise, signal and packet counts, as the radio measures them.");
+                color: Theme.text-2;
+                wrap: word-wrap;
+            }
+            for f in Data.radio-stats: FactRow {
+                label: f.label;
+                value: f.value;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    icon: Icons.refresh;
+                    text: Data.radio-stats.length == 0 ? @tr("Read") : @tr("Read again");
+                    enabled: root.free;
+                    clicked => {
+                        Data.read-stats();
+                    }
+                }
+            }
+        }
+        Section {
+            title: @tr("DEVICE");
+            for f in Data.radio-facts: FactRow {
+                label: f.label;
+                value: f.value;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: @tr("Restart radio…");
+                    enabled: root.free;
+                    clicked => {
+                        Data.dialog = 6;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component RestartDialog inherits Dialog {
+    title: @tr("Restart the radio?");
+    Text {
+        text: @tr("It's away for a few seconds. The app connects again by itself.");
+        color: Theme.text-2;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: @tr("Cancel");
+            clicked => {
+                root.close();
+            }
+        }
+        Button {
+            text: @tr("Restart");
+            primary: true;
+            clicked => {
+                Data.restart-radio();
+                root.close();
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Page {
+    title: @tr("Settings");
+    Section {
+        title: @tr("LOOKS");
+        Row {
+            label: @tr("Theme");
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for name[i] in [@tr("Like Windows"), @tr("Light"), @tr("Dark")]: Chip {
+                    text: name;
+                    selected: Data.theme == i;
+                    clicked => {
+                        Data.theme = i;
+                        Data.settings-changed();
+                    }
+                }
+            }
+        }
+    }
+    Section {
+        title: @tr("CONNECTION");
+        HorizontalLayout {
+            Text {
+                text: @tr("Connect to the last radio when the app starts");
+                color: Theme.text;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            Toggle {
+                label: @tr("Connect to the last radio when the app starts");
+                on <=> Data.connect-at-start;
+                toggled => {
+                    Data.settings-changed();
+                }
+            }
+        }
+        HorizontalLayout {
+            Text {
+                text: @tr("Connect again when the connection is lost");
+                color: Theme.text;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            Toggle {
+                label: @tr("Connect again when the connection is lost");
+                on <=> Data.reconnect;
+                toggled => {
+                    Data.settings-changed();
+                }
+            }
+        }
+    }
+    Section {
+        title: @tr("DIRECT MESSAGES");
+        Text {
+            text: @tr("A message that isn't confirmed is tried again: first on the path the radio knows, then to the whole mesh.");
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+        Row {
+            label: @tr("Tries on the known path");
+            HorizontalLayout {
+                alignment: start;
+                SpinBox {
+                    width: 120px;
+                    minimum: 1;
+                    maximum: 4;
+                    value <=> Data.direct-attempts;
+                    edited => {
+                        Data.settings-changed();
+                    }
+                }
+            }
+        }
+        Row {
+            label: @tr("Tries to the whole mesh");
+            HorizontalLayout {
+                alignment: start;
+                SpinBox {
+                    width: 120px;
+                    minimum: 0;
+                    maximum: 4;
+                    value <=> Data.flood-attempts;
+                    edited => {
+                        Data.settings-changed();
+                    }
+                }
+            }
+        }
+    }
+    Section {
+        title: @tr("ABOUT");
+        FactRow {
+            label: @tr("Version");
+            value: Data.version;
+        }
+        Text {
+            text: @tr("MeshCore-X, the Rust version. Free software under the GNU GPL 3. It follows MeshCore One and talks to radios with MeshCore firmware. Made with Slint; icons by Pictogrammers.");
+            color: Theme.text-2;
+            wrap: word-wrap;
+        }
+    }
+}

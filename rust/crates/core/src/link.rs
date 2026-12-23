@@ -194,3 +194,113 @@ impl Drop for Wifi {
 pub(crate) fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> thread::JoinHandle<()> {
     thread::Builder::new().name(name.into()).spawn(f).expect("a thread can be started")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    #[test]
+    fn addresses() {
+        let w = |h: &str, p| Some(Target::Wifi(h.into(), p));
+        assert_eq!(Target::wifi(" 192.168.1.50 "), w("192.168.1.50", 5000));
+        assert_eq!(Target::wifi("radio.local:4403"), w("radio.local", 4403));
+        assert_eq!(Target::wifi("fe80::1"), w("fe80::1", 5000));
+        for bad in ["", "a b", ":5000", "host:0", "host:x", "host:99999"] {
+            assert_eq!(Target::wifi(bad), None, "{bad}");
+        }
+        assert_eq!((w("h", 5000).unwrap().describe(), w("h", 1).unwrap().describe()), ("h".into(), "h:1".into()));
+    }
+
+    /// The demo radio at the far end of a real connection: it reads `<` frames and answers with `>` frames.
+    fn serve(mut from: impl Read, to: impl Write + Send + 'static) {
+        let to = Arc::new(Mutex::new(to));
+        let out = to.clone();
+        let sink = Box::new(move |i| {
+            if let Incoming::Frame(f) = i {
+                let mut o = out.lock().unwrap();
+                // In pieces, as they arrive over the air.
+                let whole = [&[b'>', f.len() as u8, (f.len() >> 8) as u8], &f[..]].concat();
+                for part in whole.chunks(20) {
+                    let _ = o.write_all(part).and_then(|()| o.flush());
+                }
+            }
+        });
+        let radio = demo::Radio::start(demo::Options { chatter: false, speed: 10, ..Default::default() }, sink);
+        let (mut buf, mut have) = ([0; 64], vec![]);
+        loop {
+            match from.read(&mut buf) {
+                Ok(0) => return,
+                Ok(n) => have.extend(&buf[..n]),
+                Err(e) if e.kind() == ErrorKind::TimedOut => {}
+                Err(_) => return,
+            }
+            while have.len() >= 3 && have.len() >= 3 + usize::from(have[1]) {
+                assert_eq!((have[0], have[2]), (b'<', 0));
+                let rest = have.split_off(3 + usize::from(have[1]));
+                radio.send(&have[3..]).unwrap();
+                have = rest;
+            }
+        }
+    }
+
+    /// Asks for the contacts and gets all of them. Then the far end goes away.
+    fn use_radio(target: &Target, end: impl FnOnce()) {
+        let (s, signals) = crate::session::Session::open(target).unwrap();
+        assert_eq!(s.start("test").unwrap().name, "Demo Radio");
+        assert_eq!(s.contacts(None).unwrap().0.len(), 6);
+        assert!(s.message().unwrap().is_some());
+        end();
+        let from = Instant::now();
+        while s.is_alive() {
+            assert!(from.elapsed() < Duration::from_secs(5), "the end of the connection isn't noticed");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(signals.iter().any(|s| matches!(s, crate::session::Signal::Closed(why) if !why.is_empty())));
+        assert_eq!(s.time(), Err(crate::error::Error::NotConnected));
+    }
+
+    #[test]
+    fn over_wifi() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        let (give, get) = channel();
+        spawn("server", move || {
+            let (s, _) = server.accept().unwrap();
+            give.send(s.try_clone().unwrap()).unwrap();
+            serve(s.try_clone().unwrap(), s);
+        });
+        use_radio(&Target::Wifi("127.0.0.1".into(), port), || get.recv().unwrap().shutdown(Shutdown::Both).unwrap());
+        // Nobody listens there any more.
+        let e = open(&Target::Wifi("127.0.0.1".into(), port), Box::new(|_| {})).err().unwrap();
+        assert!(e.starts_with("Could not connect to 127.0.0.1:"), "{e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn over_usb() {
+        use serialport::SerialPort;
+        let (mut far, near) = serialport::TTYPort::pair().unwrap();
+        far.set_timeout(Duration::from_millis(20)).unwrap();
+        let name = near.name().unwrap();
+        let reader = far.try_clone_native().unwrap();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        struct Ending<R>(R, Arc<std::sync::atomic::AtomicBool>);
+        impl<R: Read> Read for Ending<R> {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                if self.1.load(std::sync::atomic::Ordering::SeqCst) { Ok(0) } else { self.0.read(b) }
+            }
+        }
+        let r = Ending(reader, stop.clone());
+        let server = spawn("server", move || serve(r, far));
+        use_radio(&Target::Usb(name), move || {
+            stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            server.join().unwrap();
+            drop(near);
+        });
+        assert!(open(&Target::Usb("/dev/nothing".into()), Box::new(|_| {})).is_err());
+    }
+}

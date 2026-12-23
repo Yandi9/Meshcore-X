@@ -1,0 +1,194 @@
+// What the app gives the screens, and what the screens ask of it.
+
+export struct ChatItem {
+    // A contact's id, or -1 - slot for a channel.
+    chat: int,
+    name: string,
+    preview: string,
+    time: string,
+    // Shown in the round picture when there's no icon.
+    initials: string,
+    // 0: initials, 1: public channel, 2: hashtag, 3: private channel
+    icon: int,
+    colour: color,
+    unread: string,
+    mention: bool,
+    muted: bool,
+}
+
+export struct Reaction {
+    text: string,
+    mine: bool,
+}
+
+export struct MessageItem {
+    id: int,
+    // The day, above its first message.
+    day: string,
+    mine: bool,
+    // Empty when the message before is from the same sender.
+    sender: string,
+    colour: color,
+    text: string,
+    info: string,
+    // 0: none, 1: waiting, 2: sent, 3: delivered, 4: failed
+    mark: int,
+    // Below the message, when there's more to say than the mark does.
+    status: string,
+    repeats: int,
+    mention: bool,
+    link: string,
+    reactions: [Reaction],
+}
+
+export struct ContactItem {
+    id: int,
+    name: string,
+    detail: string,
+    when: string,
+    // 1: person, 2: repeater, 3: room, 4: sensor
+    kind: int,
+    favorite: bool,
+}
+
+export struct Fact {
+    label: string,
+    value: string,
+}
+
+export struct Port {
+    name: string,
+    detail: string,
+}
+
+export enum Phase {
+    offline,
+    busy,
+    ready,
+    waiting,
+    failed,
+}
+
+export global Data {
+    // Connection
+    in property <Phase> phase;
+    in property <string> state;
+    in property <bool> has-radio;
+    in property <string> radio-name;
+    in property <string> radio-detail;
+    in property <string> battery;
+    in property <[Port]> ports;
+    in property <[string]> recent;
+
+    // Chats
+    in property <[ChatItem]> chats;
+    in property <int> unread;
+    in property <bool> chat-open;
+    in property <int> chat;
+    in property <string> chat-name;
+    in property <string> chat-detail;
+    in property <int> chat-icon;
+    in property <string> chat-initials;
+    in property <color> chat-colour;
+    in property <bool> chat-muted;
+    in property <bool> chat-is-channel;
+    in property <bool> can-write;
+    in property <[MessageItem]> messages;
+    in property <bool> has-earlier;
+    in-out property <string> draft;
+    in property <[string]> emoji;
+    in-out property <string> chat-search;
+    in-out property <int> chat-filter;
+
+    // Contacts
+    in property <[ContactItem]> contacts;
+    in property <string> contacts-count;
+    in-out property <string> contact-search;
+    in-out property <int> contact-filter;
+    in property <int> contact;
+    in property <ContactItem> person;
+    in property <bool> person-heard-only;
+    in property <[Fact]> person-facts;
+
+    // Radio
+    in-out property <string> edit-name;
+    in-out property <string> edit-lat;
+    in-out property <string> edit-lon;
+    in-out property <string> edit-mhz;
+    in-out property <int> edit-bandwidth;
+    in-out property <int> edit-spreading;
+    in-out property <int> edit-coding;
+    in-out property <string> edit-power;
+    in-out property <int> preset;
+    in property <[string]> presets;
+    in property <[string]> bandwidths;
+    in property <int> max-power;
+    in property <[Fact]> radio-facts;
+    in property <[Fact]> radio-stats;
+
+    // Settings
+    in-out property <int> theme;
+    in-out property <bool> connect-at-start;
+    in-out property <bool> reconnect;
+    in-out property <int> direct-attempts;
+    in-out property <int> flood-attempts;
+    in property <string> version;
+
+    // 0: chats, 1: contacts, 2: radio, 3: settings
+    in-out property <int> page;
+    // 0: none, 1: connect, 2: add a channel, 3: remove the channel, 4: add a contact, 5: remove the contact, 6: restart
+    in-out property <int> dialog;
+    // A line that shows for a moment.
+    in-out property <string> notice;
+    // Something is being asked of the radio.
+    in property <bool> working;
+
+    callback connect-usb(port: string);
+    callback connect-wifi(address: string) -> bool;
+    callback connect-demo();
+    callback connect-recent(index: int);
+    callback disconnect();
+    callback look-for-ports();
+
+    callback filter-chats();
+    callback open-chat(chat: int);
+    callback close-chat();
+    callback send(text: string);
+    // How many more bytes fit.
+    pure callback room-left(text: string, chat: int) -> int;
+    callback show-earlier();
+    callback react(message: int, emoji: string);
+    callback reply(message: int);
+    callback send-again(message: int);
+    callback delete-message(message: int);
+    callback copy-message(message: int);
+    callback open-link(url: string);
+    callback mute-chat(muted: bool);
+    callback share-chat();
+    callback remove-channel();
+    // 0: hashtag or link, 1: private, 2: public
+    callback add-channel(kind: int, text: string);
+
+    callback filter-contacts();
+    callback show-contact(id: int);
+    callback message-contact();
+    callback favorite-contact(on: bool);
+    callback reset-path();
+    callback share-contact();
+    callback remove-contact();
+    callback add-contact();
+    callback add-contact-link(link: string);
+    callback refresh-contacts();
+
+    callback save-name();
+    callback save-place();
+    callback pick-preset(index: int);
+    callback save-radio();
+    callback send-advert(everyone: bool);
+    callback read-stats();
+    callback restart-radio();
+    callback copy-key();
+
+    callback settings-changed();
+    callback page-changed();
+}
